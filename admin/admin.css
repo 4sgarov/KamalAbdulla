@@ -884,3 +884,56 @@
     font-size: 38px;
   }
 }
+
+/* ---------- ƏLAQƏ BÖLMƏSİ ---------- */
+.contact-type-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.contact-type-cell svg {
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.contact-value-cell {
+  word-break: break-word;
+}
+
+.contact-value-cell small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.contact-map-form {
+  margin-top: 28px;
+}
+
+.admin-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.admin-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.contact-map-preview {
+  max-width: none;
+}
+
+@media (max-width: 600px) {
+  .contact-type-name { display: none; }
+  .contact-value-cell { word-break: normal; overflow-wrap: anywhere; min-width: 120px; }
+}

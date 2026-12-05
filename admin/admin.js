@@ -1144,11 +1144,202 @@ portfolioTableBody.addEventListener("click", e => {
   if (moveDownId) movePortfolioItem(moveDownId, 1);
 });
 
+/* ============================================================
+   ƏLAQƏ (serverdə — api/contact.php, api/admin-contact.php)
+   Kartlar (email, telefon, sosial şəbəkələr, ünvan) və xəritə.
+   Növlər, ikonlar və linklər assets/data.js-dəki CONTACT_TYPES-dən.
+   ============================================================ */
+const CONTACT_API = "../api/contact.php";
+const ADMIN_CONTACT_API = "../api/admin-contact.php";
+
+let contactState = { contacts: [], map: { query: "", show: true } };
+
+const contactTableBody = document.getElementById("contactTableBody");
+const contactEmpty = document.getElementById("contactEmpty");
+const contactModal = document.getElementById("contactModal");
+const contactModalTitle = document.getElementById("contactModalTitle");
+const contactForm = document.getElementById("contactForm");
+const contactTypeSelect = document.getElementById("contactType");
+const contactValueInput = document.getElementById("contactValue");
+const contactLabelInput = document.getElementById("contactLabel");
+const contactMapForm = document.getElementById("contactMapForm");
+const contactMapQuery = document.getElementById("contactMapQuery");
+const contactMapShow = document.getElementById("contactMapShow");
+const contactMapPreview = document.getElementById("contactMapPreview");
+
+let editingContactId = null;
+
+contactTypeSelect.innerHTML = CONTACT_TYPES.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join("");
+
+async function loadContact() {
+  try {
+    const res = await fetch(CONTACT_API, { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "load");
+    contactState = { contacts: data.contacts || [], map: data.map || { query: "", show: true } };
+  } catch (err) {
+    showToast("Əlaqə məlumatları yüklənmədi");
+  }
+  renderContactTable();
+  renderContactMapForm();
+}
+
+async function saveContact(next, message) {
+  const { res, data } = await adminFetchTo(ADMIN_CONTACT_API, {
+    method: "POST",
+    body: { action: "save", contacts: next.contacts, map: next.map },
+  });
+  if (res.ok) {
+    contactState = { contacts: data.contacts, map: data.map };
+    showToast(message || "Yadda saxlanıldı ✓");
+  } else if (res.status !== 401) {
+    alert(data.error || "Yadda saxlamaq olmadı. Bir az sonra yenidən cəhd edin.");
+  }
+  renderContactTable();
+  return res.ok;
+}
+
+function renderContactTable() {
+  const list = contactState.contacts;
+  contactEmpty.hidden = list.length > 0;
+  contactTableBody.innerHTML = list.map((c, index) => {
+    const type = contactType(c.type);
+    return `
+    <tr>
+      <td>
+        <div class="reorder-btns">
+          <button class="admin-icon-btn" data-contact-up="${escapeHtml(c.id)}" aria-label="Yuxarı" ${index === 0 ? "disabled" : ""}>${ICON_UP}</button>
+          <button class="admin-icon-btn" data-contact-down="${escapeHtml(c.id)}" aria-label="Aşağı" ${index === list.length - 1 ? "disabled" : ""}>${ICON_DOWN}</button>
+        </div>
+      </td>
+      <td><span class="contact-type-cell" title="${escapeHtml(type.name)}">${contactIconSvg(c.type)}<span class="contact-type-name">${escapeHtml(type.name)}</span></span></td>
+      <td class="contact-value-cell">${escapeHtml(c.value)}${c.label ? `<small>${escapeHtml(c.label)}</small>` : ""}</td>
+      <td>
+        <div class="admin-row-actions">
+          <button class="admin-icon-btn" data-contact-edit="${escapeHtml(c.id)}" aria-label="Redaktə et">${ICON_EDIT}</button>
+          <button class="admin-icon-btn danger" data-contact-delete="${escapeHtml(c.id)}" aria-label="Sil">${ICON_DELETE}</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+function updateContactPlaceholder() {
+  contactValueInput.placeholder = contactType(contactTypeSelect.value).placeholder;
+}
+
+function openContactModal(item) {
+  editingContactId = item ? item.id : null;
+  contactModalTitle.textContent = item ? "Əlaqəni redaktə et" : "Yeni əlaqə";
+  contactTypeSelect.value = item ? item.type : "phone";
+  contactValueInput.value = item ? item.value : "";
+  contactLabelInput.value = item ? item.label || "" : "";
+  updateContactPlaceholder();
+  contactModal.classList.add("show");
+  contactValueInput.focus();
+}
+
+function closeContactModal() {
+  contactModal.classList.remove("show");
+}
+
+contactTypeSelect.addEventListener("change", updateContactPlaceholder);
+document.getElementById("addContactBtn").addEventListener("click", () => openContactModal(null));
+document.getElementById("contactModalClose").addEventListener("click", closeContactModal);
+contactModal.addEventListener("click", e => { if (e.target === contactModal) closeContactModal(); });
+
+contactForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const data = {
+    type: contactTypeSelect.value,
+    value: contactValueInput.value.trim(),
+    label: contactLabelInput.value.trim(),
+  };
+  if (!data.value) return;
+  if (data.type === "website" && !safeHttpUrl(data.value)) {
+    alert("Vebsayt linki düzgün deyil.");
+    return;
+  }
+  const contacts = contactState.contacts.slice();
+  if (editingContactId) {
+    const idx = contacts.findIndex(c => c.id === editingContactId);
+    if (idx !== -1) contacts[idx] = Object.assign({}, contacts[idx], data);
+  } else {
+    contacts.push(Object.assign({ id: makeId("c") }, data));
+  }
+  const submitBtn = contactForm.querySelector(".submit-btn");
+  submitBtn.disabled = true;
+  const ok = await saveContact({ contacts, map: contactState.map });
+  submitBtn.disabled = false;
+  if (ok) closeContactModal();
+});
+
+function moveContact(id, direction) {
+  const contacts = contactState.contacts.slice();
+  const idx = contacts.findIndex(c => c.id === id);
+  const swapWith = idx + direction;
+  if (idx === -1 || swapWith < 0 || swapWith >= contacts.length) return;
+  [contacts[idx], contacts[swapWith]] = [contacts[swapWith], contacts[idx]];
+  saveContact({ contacts, map: contactState.map });
+}
+
+contactTableBody.addEventListener("click", e => {
+  const editId = e.target.closest("[data-contact-edit]")?.dataset.contactEdit;
+  const deleteId = e.target.closest("[data-contact-delete]")?.dataset.contactDelete;
+  const upId = e.target.closest("[data-contact-up]")?.dataset.contactUp;
+  const downId = e.target.closest("[data-contact-down]")?.dataset.contactDown;
+
+  if (editId) {
+    const item = contactState.contacts.find(c => c.id === editId);
+    if (item) openContactModal(item);
+  }
+  if (deleteId) {
+    askDeleteConfirm("Bu əlaqəni silmək istədiyinizə əminsiniz?", () => {
+      saveContact({ contacts: contactState.contacts.filter(c => c.id !== deleteId), map: contactState.map });
+    });
+  }
+  if (upId) moveContact(upId, -1);
+  if (downId) moveContact(downId, 1);
+});
+
+/* ---------- XƏRİTƏ ---------- */
+function renderContactMapPreview() {
+  const src = mapEmbedSrc(contactMapQuery.value);
+  const iframe = contactMapPreview.querySelector("iframe");
+  if (src && iframe.getAttribute("src") !== src) iframe.setAttribute("src", src);
+  contactMapPreview.hidden = !src;
+}
+
+function renderContactMapForm() {
+  contactMapQuery.value = contactState.map.query || "";
+  contactMapShow.checked = !!contactState.map.show;
+  renderContactMapPreview();
+}
+
+let mapPreviewTimer = null;
+contactMapQuery.addEventListener("input", () => {
+  clearTimeout(mapPreviewTimer);
+  mapPreviewTimer = setTimeout(renderContactMapPreview, 600);
+});
+
+contactMapForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const query = contactMapQuery.value.trim();
+  if (query && !mapEmbedSrc(query)) {
+    alert("Bu linkdən yeri tapmaq olmadı. Ünvanı və ya koordinatı (məs. 40.3777, 49.8920) yazın.");
+    return;
+  }
+  const submitBtn = contactMapForm.querySelector(".submit-btn");
+  submitBtn.disabled = true;
+  await saveContact({ contacts: contactState.contacts, map: { query, show: contactMapShow.checked } }, "Xəritə yadda saxlanıldı ✓");
+  submitBtn.disabled = false;
+});
+
 /* ---------- ESC İLƏ BAĞLAMA (bütün admin modallar) ---------- */
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (confirmModal.classList.contains("show")) pendingDelete = null;
-  [seminarModalAdmin, blogModalAdmin, portfolioModalAdmin, userModal, confirmModal].forEach(modal => {
+  [seminarModalAdmin, blogModalAdmin, portfolioModalAdmin, contactModal, userModal, confirmModal].forEach(modal => {
     if (modal.classList.contains("show")) modal.classList.remove("show");
   });
 });
@@ -1162,6 +1353,7 @@ function renderAll() {
   renderSeminarsTable();
   renderBlogTable();
   loadPortfolio();
+  loadContact();
 }
 
 /* Sessiya varsa paneli dərhal aç — faylın sonunda olmalıdır ki, yuxarıdakı

@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=20261205-2">
-<link rel="stylesheet" href="admin.css?v=20261205-2">
+<link rel="stylesheet" href="../style.css?v=20261205-4">
+<link rel="stylesheet" href="admin.css?v=20261205-4">
 </head>
 <body>
 
@@ -58,6 +58,10 @@
       <button class="admin-nav-link" data-section="portfolio">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>
         Portfolio
+      </button>
+      <button class="admin-nav-link" data-section="contact">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>
+        Əlaqə
       </button>
       <button class="admin-nav-link" data-section="settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -228,6 +232,41 @@
       </div>
     </section>
 
+    <!-- ƏLAQƏ -->
+    <section class="admin-section" data-section="contact">
+      <div class="admin-section-head">
+        <h1 class="admin-title">Əlaqə</h1>
+        <button class="submit-btn admin-add-btn" id="addContactBtn">+ Əlavə et</button>
+      </div>
+
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr><th>Sıra</th><th>Növ</th><th>Dəyər</th><th></th></tr>
+          </thead>
+          <tbody id="contactTableBody"></tbody>
+        </table>
+      </div>
+      <p class="admin-settings-hint contact-empty" id="contactEmpty" hidden>Hələ heç bir əlaqə yoxdur. "+ Əlavə et" ilə əlavə edin.</p>
+
+      <form class="auth-form admin-settings-form contact-map-form" id="contactMapForm">
+        <h2 class="admin-settings-title">Xəritə</h2>
+        <label class="admin-field">
+          <span>Ünvan, koordinat və ya Google Maps linki</span>
+          <input type="text" id="contactMapQuery" placeholder="məs. Nizami küçəsi 10, Bakı  və ya  40.3777, 49.8920">
+        </label>
+        <label class="admin-check">
+          <input type="checkbox" id="contactMapShow">
+          <span>Xəritəni saytda göstər</span>
+        </label>
+        <div class="map-embed contact-map-preview" id="contactMapPreview" hidden>
+          <iframe loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Xəritə önizləməsi"></iframe>
+        </div>
+        <p class="admin-settings-hint">Google Maps-də yeri açıb ünvan sətrindəki linki yapışdıra bilərsiniz. Qısa linklər (maps.app.goo.gl) işləmir — onda ünvanı və ya koordinatı yazın.</p>
+        <button type="submit" class="submit-btn">Yadda saxla</button>
+      </form>
+    </section>
+
     <!-- PORTFOLIO -->
     <section class="admin-section" data-section="portfolio">
       <div class="admin-section-head">
@@ -345,6 +384,20 @@
   </div>
 </div>
 
+<!-- ƏLAQƏ MODAL -->
+<div class="admin-modal" id="contactModal">
+  <div class="admin-modal-box">
+    <button class="lightbox-close" id="contactModalClose" aria-label="Bağla">&times;</button>
+    <h3 class="admin-modal-title" id="contactModalTitle">Yeni əlaqə</h3>
+    <form class="auth-form" id="contactForm">
+      <select id="contactType" required></select>
+      <input type="text" id="contactValue" required maxlength="200">
+      <input type="text" id="contactLabel" maxlength="40" placeholder="Başlıq (istəyə bağlı, məs. İş telefonu)">
+      <button type="submit" class="submit-btn">Yadda saxla</button>
+    </form>
+  </div>
+</div>
+
 <!-- DELETE CONFIRM MODAL -->
 <div class="admin-modal" id="confirmModal">
   <div class="admin-modal-box admin-modal-small">
@@ -360,7 +413,7 @@
 
 <div class="admin-toast" id="adminToast"></div>
 
-<script src="../assets/data.js?v=20261205-2"></script>
-<script src="admin.js?v=20261205-2"></script>
+<script src="../assets/data.js?v=20261205-4"></script>
+<script src="admin.js?v=20261205-4"></script>
 </body>
 </html>
