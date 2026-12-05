@@ -24,6 +24,24 @@ const END_LIMIT = '21:00';
 const DATA_FILE = __DIR__ . '/../data/bookings.php';
 const SETTINGS_FILE = __DIR__ . '/../data/settings.php';
 const AUTH_FILE = __DIR__ . '/../data/admin-auth.php';
+const PORTFOLIO_FILE = __DIR__ . '/../data/portfolio.php';
+/* Yüklənən portfolio şəkilləri: diskdə UPLOAD_DIR, saytda UPLOAD_URL kimi görünür */
+const UPLOAD_DIR = __DIR__ . '/../uploads/portfolio';
+const UPLOAD_URL = 'uploads/portfolio/';
+const DEFAULT_CATEGORIES = [
+    ['id' => 'cover-up', 'label' => 'Cover Up'],
+    ['id' => 'fine-art', 'label' => 'Fine Art'],
+    ['id' => 'realism', 'label' => 'Realism'],
+    ['id' => 'color-realism', 'label' => 'Color Realism'],
+];
+const DEFAULT_PORTFOLIO = [
+    ['id' => 'port-1', 'category' => 'cover-up', 'img' => 'assets/portfolio-1.svg', 'title' => 'Layihə 01'],
+    ['id' => 'port-2', 'category' => 'fine-art', 'img' => 'assets/portfolio-2.svg', 'title' => 'Layihə 02'],
+    ['id' => 'port-3', 'category' => 'realism', 'img' => 'assets/portfolio-3.svg', 'title' => 'Layihə 03'],
+    ['id' => 'port-4', 'category' => 'color-realism', 'img' => 'assets/portfolio-4.svg', 'title' => 'Layihə 04'],
+    ['id' => 'port-5', 'category' => 'fine-art', 'img' => 'assets/portfolio-5.svg', 'title' => 'Layihə 05'],
+    ['id' => 'port-6', 'category' => 'realism', 'img' => 'assets/portfolio-6.svg', 'title' => 'Layihə 06'],
+];
 const DEFAULT_SETTINGS = ['price_per_hour' => 25, 'payriff_secret' => ''];
 const PAYRIFF_API = 'https://api.payriff.com';
 const DATA_GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -231,4 +249,15 @@ function site_url(): string
 {
     $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
     return $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'kamalabdulla.com');
+}
+
+/* ---------- Portfolio (kateqoriyalar + layihələr) ----------
+   data/portfolio.php-də saxlanılır; hələ heç nə yadda saxlanmayıbsa standart siyahı. */
+function get_portfolio(): array
+{
+    $saved = read_json_file(PORTFOLIO_FILE);
+    return [
+        'categories' => is_array($saved['categories'] ?? null) ? $saved['categories'] : DEFAULT_CATEGORIES,
+        'items' => is_array($saved['items'] ?? null) ? $saved['items'] : DEFAULT_PORTFOLIO,
+    ];
 }
