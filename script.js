@@ -100,8 +100,26 @@ function renderAbout() {
 /* ---------- RENDER: PORTFOLIO ---------- */
 const portfolioGrid = document.getElementById("portfolioGrid");
 
+/* Portfolio serverdən gəlir (api/portfolio.php) — admin paneldə əlavə olunan
+   şəkillər bütün ziyarətçilərə görünür. Server cavab verməsə standart siyahı. */
+let portfolioData = { categories: [], items: [] };
+
+async function loadPortfolio() {
+  try {
+    const res = await fetch("api/portfolio.php", { cache: "no-store" });
+    if (!res.ok) throw new Error("portfolio");
+    const data = await res.json();
+    portfolioData = { categories: data.categories || [], items: data.items || [] };
+  } catch (e) {
+    portfolioData = { categories: DEFAULT_CATEGORIES, items: DEFAULT_PORTFOLIO };
+  }
+  renderPortfolioFilters();
+  renderPortfolio();
+  applyFilter(currentFilter);
+}
+
 function renderPortfolio() {
-  const items = getPortfolio();
+  const items = portfolioData.items;
   portfolioGrid.innerHTML = items.map(item => `
     <button class="portfolio-item" data-id="${escapeHtml(item.id)}" data-category="${escapeHtml(item.category)}" data-img="${escapeHtml(item.img)}" data-title="${escapeHtml(item.title)}">
       <img src="${escapeHtml(item.img)}" alt="${escapeHtml(item.title)}">
@@ -115,7 +133,7 @@ const portfolioFilters = document.getElementById("portfolioFilters");
 let currentFilter = "all";
 
 function renderPortfolioFilters() {
-  const categories = getCategories();
+  const categories = portfolioData.categories;
   const buttons = [{ id: "all", label: t("portfolio.all") }].concat(categories);
   portfolioFilters.innerHTML = buttons.map(cat => `
     <button class="filter-btn${cat.id === currentFilter ? " active" : ""}" data-filter="${escapeHtml(cat.id)}">${escapeHtml(cat.label)}</button>
@@ -864,8 +882,6 @@ bookingForm.addEventListener("submit", async e => {
    tab-ının dəyişikliyi üçün yox — bu, brauzerlərin normal davranışıdır.) */
 window.addEventListener("storage", e => {
   if (e.key === STORAGE_KEYS.about) renderAbout();
-  if (e.key === STORAGE_KEYS.portfolio) { renderPortfolio(); applyFilter(currentFilter); }
-  if (e.key === STORAGE_KEYS.categories) { renderPortfolioFilters(); applyFilter(currentFilter); }
   if (e.key === STORAGE_KEYS.seminars) renderSeminars();
 });
 
@@ -884,8 +900,8 @@ function rerenderForLang() {
 }
 
 /* ---------- INIT ---------- */
-renderPortfolio();
 setLang(savedLang);
+loadPortfolio();
 
 /* Payriff-dən qayıdanda (?payment=success|fail|pending) nəticəni göstəririk */
 const paymentResult = new URLSearchParams(location.search).get("payment");
