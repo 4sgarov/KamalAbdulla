@@ -66,8 +66,12 @@ try { adminCredentials = JSON.parse(sessionStorage.getItem(ADMIN_SESSION_KEY)); 
 
 /* Admin API sorğusu. 401 gəlsə sessiya bitir və giriş ekranı açılır. */
 async function adminFetch(options) {
+  return adminFetchTo(ADMIN_API, options);
+}
+
+async function adminFetchTo(url, options) {
   const opts = options || {};
-  const res = await fetch(ADMIN_API, {
+  const res = await fetch(url, {
     method: opts.method || "GET",
     cache: "no-store",
     headers: {
@@ -157,7 +161,7 @@ function renderDashboard() {
   document.getElementById("statUsers").textContent = getUsers().length;
   document.getElementById("statSeminars").textContent = getSeminars().length;
   document.getElementById("statBlog").textContent = getBlogPosts().length;
-  document.getElementById("statPortfolio").textContent = getPortfolio().length;
+  document.getElementById("statPortfolio").textContent = portfolioState.items.length;
 }
 
 /* ============================================================
@@ -801,25 +805,118 @@ blogTableBody.addEventListener("click", e => {
 });
 
 /* ============================================================
-   PORTFOLIO KATEQORİYALARI
+   PORTFOLIO (serverdə — api/portfolio.php, api/admin-portfolio.php)
+   Kateqoriyalar və layihələr serverdə saxlanılır ki, saytın bütün
+   ziyarətçiləri görsün. Hər dəyişiklikdən sonra bütün siyahı göndərilir.
    ============================================================ */
+const PORTFOLIO_API = "../api/portfolio.php";
+const ADMIN_PORTFOLIO_API = "../api/admin-portfolio.php";
+
+let portfolioState = { categories: [], items: [] };
+
+/* Sayt kökünə nisbi yolları (assets/..., uploads/...) admin səhifəsindən göstərmək üçün */
+function siteUrl(src) {
+  if (!src || /^(data:|blob:|https?:|\/)/.test(src)) return src || "";
+  return "../" + src;
+}
+
+async function loadPortfolio() {
+  try {
+    const res = await fetch(PORTFOLIO_API, { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "load");
+    portfolioState = { categories: data.categories || [], items: data.items || [] };
+  } catch (err) {
+    showToast("Portfolio yüklənmədi");
+  }
+  renderCategoriesList();
+  renderPortfolioTable();
+  renderDashboard();
+}
+
+/* Yeni vəziyyəti serverdə yadda saxlayır; uğursuz olsa serverdəki vəziyyət geri yüklənir */
+async function savePortfolio(next, opts) {
+  const { res, data } = await adminFetchTo(ADMIN_PORTFOLIO_API, {
+    method: "POST",
+    body: { action: "save", categories: next.categories, items: next.items },
+  });
+  if (res.ok) {
+    portfolioState = { categories: data.categories, items: data.items };
+    showToast(opts && opts.message ? opts.message : "Yadda saxlanıldı ✓");
+  } else if (res.status !== 401) {
+    alert(data.error || "Yadda saxlamaq olmadı. Bir az sonra yenidən cəhd edin.");
+  }
+  renderCategoriesList();
+  renderPortfolioTable();
+  renderDashboard();
+  return res.ok;
+}
+
+/* Şəkli kiçildib (ən çox 2000px, JPEG) serverə yükləyir. Telefon şəkilləri
+   adətən 3-12 MB olur — kiçildəndə həm tez yüklənir, həm sayt tez açılır. */
+const MAX_IMAGE_SIDE = 2000;
+
+async function shrinkImage(file) {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close && bitmap.close();
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.88));
+    return blob || file;
+  } catch (e) {
+    return file; /* brauzer şəkli aça bilmədisə, olduğu kimi göndəririk — server yoxlayacaq */
+  }
+}
+
+async function uploadPortfolioImage(file) {
+  const image = await shrinkImage(file);
+  const form = new FormData();
+  form.append("action", "upload");
+  form.append("image", image, "image.jpg");
+  const res = await fetch(ADMIN_PORTFOLIO_API, {
+    method: "POST",
+    cache: "no-store",
+    headers: {
+      "X-Admin-User": adminCredentials ? adminCredentials.u : "",
+      "X-Admin-Password": adminCredentials ? adminCredentials.p : "",
+    },
+    body: form,
+  });
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (res.status === 401) {
+    adminCredentials = null;
+    try { sessionStorage.removeItem(ADMIN_SESSION_KEY); } catch (e) {}
+    showAdminLogin();
+  }
+  if (!res.ok || !data.img) throw new Error(data.error || "Şəkil yüklənmədi. Yenidən cəhd edin.");
+  return data.img;
+}
+
+/* ---------- KATEQORİYALAR ---------- */
 const categoryList = document.getElementById("categoryList");
 const categoryAddForm = document.getElementById("categoryAddForm");
 const categoryNameInput = document.getElementById("categoryNameInput");
 
 function categoryLabel(id) {
-  const cat = getCategories().find(c => c.id === id);
+  const cat = portfolioState.categories.find(c => c.id === id);
   return cat ? cat.label : id;
 }
 
 function populateCategorySelect(selectEl, selectedId) {
-  const categories = getCategories();
-  selectEl.innerHTML = categories.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join("");
+  selectEl.innerHTML = portfolioState.categories.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join("");
   if (selectedId) selectEl.value = selectedId;
 }
 
 function renderCategoriesList() {
-  const categories = getCategories();
+  const categories = portfolioState.categories;
   if (categories.length === 0) {
     categoryList.innerHTML = '<span class="category-empty">Hələ heç bir kateqoriya yoxdur.</span>';
     return;
@@ -832,26 +929,26 @@ function renderCategoriesList() {
   `).join("");
 }
 
-categoryAddForm.addEventListener("submit", e => {
+categoryAddForm.addEventListener("submit", async e => {
   e.preventDefault();
   const label = categoryNameInput.value.trim();
   if (!label) return;
 
-  const categories = getCategories();
   const id = label.toLowerCase()
     .replace(/[^a-z0-9əıöüşç\s-]/gi, "")
     .trim()
     .replace(/\s+/g, "-") || makeId("cat");
 
-  if (categories.some(c => c.id === id)) {
+  if (portfolioState.categories.some(c => c.id === id)) {
     alert("Bu adda kateqoriya artıq mövcuddur.");
     return;
   }
 
-  categories.push({ id, label });
-  setCategories(categories);
-  categoryNameInput.value = "";
-  renderCategoriesList();
+  const ok = await savePortfolio({
+    categories: portfolioState.categories.concat([{ id, label }]),
+    items: portfolioState.items,
+  });
+  if (ok) categoryNameInput.value = "";
 });
 
 categoryList.addEventListener("click", e => {
@@ -859,26 +956,31 @@ categoryList.addEventListener("click", e => {
   if (!catId) return;
 
   askDeleteConfirm("Bu kateqoriyanı silmək istədiyinizə əminsiniz? Bu kateqoriyadakı şəkillər silinməyəcək, sadəcə kateqoriyasız qalacaq.", () => {
-    setCategories(getCategories().filter(c => c.id !== catId));
-    renderCategoriesList();
-    renderPortfolioTable();
+    savePortfolio({
+      categories: portfolioState.categories.filter(c => c.id !== catId),
+      items: portfolioState.items,
+    });
   });
 });
 
-/* ============================================================
-   PORTFOLIO
-   ============================================================ */
+/* ---------- LAYİHƏLƏR ---------- */
 const portfolioTableBody = document.getElementById("portfolioTableBody");
 const portfolioModalAdmin = document.getElementById("portfolioModalAdmin");
 const portfolioAdminModalClose = document.getElementById("portfolioAdminModalClose");
 const portfolioModalAdminTitle = document.getElementById("portfolioModalAdminTitle");
 const portfolioForm = document.getElementById("portfolioForm");
 const addPortfolioBtn = document.getElementById("addPortfolioBtn");
+const portfolioImgPicker = document.getElementById("portfolioImgPicker");
+const portfolioImgFile = document.getElementById("portfolioImgFile");
+const portfolioImgPreview = document.getElementById("portfolioImgPreview");
+const portfolioImgStatus = document.getElementById("portfolioImgStatus");
 
 let editingPortfolioId = null;
+let portfolioImgValue = "";   /* serverdəki şəkil yolu (uploads/... və ya assets/...) */
+let portfolioUploading = false;
 
 function renderPortfolioTable() {
-  const items = getPortfolio();
+  const items = portfolioState.items;
   portfolioTableBody.innerHTML = items.map((item, index) => `
     <tr>
       <td>
@@ -887,7 +989,7 @@ function renderPortfolioTable() {
           <button class="admin-icon-btn" data-move-down="${escapeHtml(item.id)}" aria-label="Aşağı" ${index === items.length - 1 ? "disabled" : ""}>${ICON_DOWN}</button>
         </div>
       </td>
-      <td><img class="admin-thumb" src="${escapeHtml(item.img)}" alt=""></td>
+      <td><img class="admin-thumb" src="${escapeHtml(siteUrl(item.img))}" alt=""></td>
       <td>${escapeHtml(item.title)}</td>
       <td><span class="admin-badge">${escapeHtml(categoryLabel(item.category))}</span></td>
       <td>
@@ -900,11 +1002,26 @@ function renderPortfolioTable() {
   `).join("");
 }
 
+function setPickerImage(src) {
+  portfolioImgValue = src || "";
+  portfolioImgPreview.hidden = !src;
+  portfolioImgPreview.src = src ? siteUrl(src) : "";
+  portfolioImgPicker.classList.toggle("has-image", !!src);
+}
+
+function setPickerStatus(text) {
+  portfolioImgStatus.hidden = !text;
+  portfolioImgStatus.textContent = text || "";
+}
+
 function openPortfolioModal(item) {
   editingPortfolioId = item ? item.id : null;
-  portfolioModalAdminTitle.textContent = item ? "Layihəni redaktə et" : "Yeni layihə";
+  portfolioModalAdminTitle.textContent = item ? "Layihəni redaktə et" : "Yeni şəkil";
+  document.getElementById("portfolioSubmitBtn").textContent = item ? "Yadda saxla" : "Paylaş";
   document.getElementById("portfolioTitle").value = item ? item.title : "";
-  document.getElementById("portfolioImg").value = item ? item.img : "";
+  setPickerImage(item ? item.img : "");
+  setPickerStatus(item ? "Dəyişmək üçün şəklə toxunun" : "");
+  portfolioImgFile.value = "";
   populateCategorySelect(document.getElementById("portfolioCategory"), item ? item.category : null);
   portfolioModalAdmin.classList.add("show");
 }
@@ -913,19 +1030,71 @@ function closePortfolioModal() {
   portfolioModalAdmin.classList.remove("show");
 }
 
-addPortfolioBtn.addEventListener("click", () => openPortfolioModal(null));
 portfolioAdminModalClose.addEventListener("click", closePortfolioModal);
 portfolioModalAdmin.addEventListener("click", e => { if (e.target === portfolioModalAdmin) closePortfolioModal(); });
 
-portfolioForm.addEventListener("submit", e => {
+/* "+" düyməsi: birbaşa qalereya açılır, şəkil seçiləndən sonra pəncərədə
+   kateqoriya və başlıq yazılıb "Paylaş" basılır */
+const portfolioQuickFile = document.getElementById("portfolioQuickFile");
+addPortfolioBtn.addEventListener("click", () => {
+  portfolioQuickFile.value = "";
+  portfolioQuickFile.click();
+});
+portfolioQuickFile.addEventListener("change", () => {
+  const file = portfolioQuickFile.files[0];
+  if (!file) return;
+  openPortfolioModal(null);
+  handlePickedImage(file);
+});
+
+/* Pəncərədə şəklə toxunanda başqa şəkil seçmək olar */
+portfolioImgFile.addEventListener("change", () => {
+  const file = portfolioImgFile.files[0];
+  if (file) handlePickedImage(file);
+});
+
+/* Seçilən şəklin önizləməsi göstərilir və dərhal serverə yüklənir */
+async function handlePickedImage(file) {
+  const previous = portfolioImgValue;
+  const localUrl = URL.createObjectURL(file);
+  portfolioImgPreview.src = localUrl;
+  portfolioImgPreview.hidden = false;
+  portfolioImgPicker.classList.add("has-image", "is-busy");
+  portfolioUploading = true;
+  setPickerStatus("Yüklənir…");
+  try {
+    const img = await uploadPortfolioImage(file);
+    setPickerImage(img);
+    setPickerStatus("Şəkil yükləndi ✓");
+  } catch (err) {
+    setPickerImage(previous);
+    setPickerStatus("");
+    alert(err.message);
+  } finally {
+    URL.revokeObjectURL(localUrl);
+    portfolioImgPicker.classList.remove("is-busy");
+    portfolioUploading = false;
+    portfolioImgFile.value = "";
+  }
+}
+
+portfolioForm.addEventListener("submit", async e => {
   e.preventDefault();
-  const items = getPortfolio();
+  if (portfolioUploading) {
+    alert("Şəkil hələ yüklənir, bir az gözləyin.");
+    return;
+  }
+  if (!portfolioImgValue) {
+    alert("Zəhmət olmasa şəkil seçin.");
+    return;
+  }
   const data = {
     title: document.getElementById("portfolioTitle").value.trim(),
-    img: document.getElementById("portfolioImg").value.trim(),
+    img: portfolioImgValue,
     category: document.getElementById("portfolioCategory").value
   };
 
+  const items = portfolioState.items.slice();
   if (editingPortfolioId) {
     const idx = items.findIndex(i => i.id === editingPortfolioId);
     if (idx !== -1) items[idx] = Object.assign({}, items[idx], data);
@@ -933,26 +1102,22 @@ portfolioForm.addEventListener("submit", e => {
     items.push(Object.assign({ id: makeId("port") }, data));
   }
 
-  const saved = setPortfolio(items);
-  if (!saved) {
-    alert("Diqqət: dəyişiklik brauzerin daimi yaddaşına sığmadı və yalnız bu səhifə açıq qaldığı müddətdə görünəcək.");
-  } else {
-    showToast("Yadda saxlanıldı ✓");
-  }
-  closePortfolioModal();
-  renderPortfolioTable();
-  renderDashboard();
+  const submitBtn = portfolioForm.querySelector(".submit-btn");
+  submitBtn.disabled = true;
+  const ok = await savePortfolio({ categories: portfolioState.categories, items },
+    { message: editingPortfolioId ? "Yadda saxlanıldı ✓" : "Paylaşıldı ✓ Saytda görünür" });
+  submitBtn.disabled = false;
+  if (ok) closePortfolioModal();
 });
 
 function movePortfolioItem(id, direction) {
-  const items = getPortfolio();
+  const items = portfolioState.items.slice();
   const idx = items.findIndex(i => i.id === id);
   const swapWith = idx + direction;
   if (idx === -1 || swapWith < 0 || swapWith >= items.length) return;
 
   [items[idx], items[swapWith]] = [items[swapWith], items[idx]];
-  setPortfolio(items);
-  renderPortfolioTable();
+  savePortfolio({ categories: portfolioState.categories, items });
 }
 
 portfolioTableBody.addEventListener("click", e => {
@@ -962,15 +1127,16 @@ portfolioTableBody.addEventListener("click", e => {
   const moveDownId = e.target.closest("[data-move-down]")?.dataset.moveDown;
 
   if (editId) {
-    const item = getPortfolio().find(i => i.id === editId);
+    const item = portfolioState.items.find(i => i.id === editId);
     if (item) openPortfolioModal(item);
   }
 
   if (deleteId) {
     askDeleteConfirm("Bu portfolio layihəsini silmək istədiyinizə əminsiniz?", () => {
-      setPortfolio(getPortfolio().filter(i => i.id !== deleteId));
-      renderPortfolioTable();
-      renderDashboard();
+      savePortfolio({
+        categories: portfolioState.categories,
+        items: portfolioState.items.filter(i => i.id !== deleteId),
+      });
     });
   }
 
@@ -994,9 +1160,8 @@ function renderAll() {
   renderAboutForm();
   renderUsersTable();
   renderSeminarsTable();
-  renderCategoriesList();
   renderBlogTable();
-  renderPortfolioTable();
+  loadPortfolio();
 }
 
 /* Sessiya varsa paneli dərhal aç — faylın sonunda olmalıdır ki, yuxarıdakı

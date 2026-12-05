@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=20261019-5">
-<link rel="stylesheet" href="admin.css?v=20261019-5">
+<link rel="stylesheet" href="../style.css?v=20261205-2">
+<link rel="stylesheet" href="admin.css?v=20261205-2">
 </head>
 <body>
 
@@ -232,7 +232,8 @@
     <section class="admin-section" data-section="portfolio">
       <div class="admin-section-head">
         <h1 class="admin-title">Portfolio</h1>
-        <button class="submit-btn admin-add-btn" id="addPortfolioBtn">+ Yeni layihə</button>
+        <button class="portfolio-plus-btn" id="addPortfolioBtn" aria-label="Yeni şəkil əlavə et">+</button>
+        <input type="file" id="portfolioQuickFile" accept="image/*" hidden>
       </div>
 
       <div class="category-panel">
@@ -328,10 +329,18 @@
     <button class="lightbox-close" id="portfolioAdminModalClose" aria-label="Bağla">&times;</button>
     <h3 class="admin-modal-title" id="portfolioModalAdminTitle">Yeni layihə</h3>
     <form class="auth-form" id="portfolioForm">
-      <input type="text" id="portfolioTitle" placeholder="Başlıq" required>
-      <input type="text" id="portfolioImg" placeholder="Şəkil yolu (məs. assets/portfolio-1.svg)" required>
+      <label class="image-picker" id="portfolioImgPicker">
+        <input type="file" id="portfolioImgFile" accept="image/*" hidden>
+        <img id="portfolioImgPreview" alt="" hidden>
+        <span class="image-picker-hint" id="portfolioImgHint">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          Şəkil seçmək üçün toxunun
+        </span>
+        <span class="image-picker-status" id="portfolioImgStatus" hidden></span>
+      </label>
       <select id="portfolioCategory" required></select>
-      <button type="submit" class="submit-btn">Yadda saxla</button>
+      <input type="text" id="portfolioTitle" placeholder="Başlıq" required>
+      <button type="submit" class="submit-btn" id="portfolioSubmitBtn">Paylaş</button>
     </form>
   </div>
 </div>
@@ -351,7 +360,7 @@
 
 <div class="admin-toast" id="adminToast"></div>
 
-<script src="../assets/data.js?v=20261019-5"></script>
-<script src="admin.js?v=20261019-5"></script>
+<script src="../assets/data.js?v=20261205-2"></script>
+<script src="admin.js?v=20261205-2"></script>
 </body>
 </html>

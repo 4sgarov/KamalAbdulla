@@ -781,3 +781,106 @@
 }
 
 #payriffStatus.is-on { color: #50c878; }
+
+/* ---------- ŞƏKİL SEÇİCİ (Portfolio modalı) ----------
+   Bütün sahəyə toxunanda telefonda qalereya, kompüterdə fayl seçimi açılır */
+.image-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  background: var(--panel-2);
+  border: 1.5px dashed rgba(255, 255, 255, .18);
+  border-radius: 14px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color .2s;
+}
+
+.image-picker:hover,
+.image-picker.has-image {
+  border-color: var(--accent);
+}
+
+.image-picker img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.image-picker-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.image-picker-hint svg {
+  width: 36px;
+  height: 36px;
+}
+
+.image-picker.has-image .image-picker-hint {
+  display: none;
+}
+
+.image-picker-status {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, .7);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: center;
+}
+
+.image-picker.is-busy {
+  pointer-events: none;
+  opacity: .75;
+}
+
+/* ---------- "+" DÜYMƏSİ (Portfolio) ----------
+   Toxunanda birbaşa qalereya açılır. Telefonda ekranın aşağı sağ küncündə sabit durur. */
+.portfolio-plus-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #111;
+  font-family: inherit;
+  font-size: 34px;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .45);
+  transition: transform .15s;
+}
+
+.portfolio-plus-btn:active {
+  transform: scale(.92);
+}
+
+@media (max-width: 900px) {
+  .portfolio-plus-btn {
+    position: fixed;
+    right: 20px;
+    bottom: 24px;
+    z-index: 50;
+    width: 64px;
+    height: 64px;
+    font-size: 38px;
+  }
+}
