@@ -25,6 +25,17 @@ const DATA_FILE = __DIR__ . '/../data/bookings.php';
 const SETTINGS_FILE = __DIR__ . '/../data/settings.php';
 const AUTH_FILE = __DIR__ . '/../data/admin-auth.php';
 const PORTFOLIO_FILE = __DIR__ . '/../data/portfolio.php';
+const CONTACT_FILE = __DIR__ . '/../data/contact.php';
+const CONTACT_TYPES = ['email', 'phone', 'whatsapp', 'instagram', 'telegram', 'facebook', 'tiktok', 'youtube', 'website', 'location'];
+const DEFAULT_CONTACT = [
+    'contacts' => [
+        ['id' => 'c-email', 'type' => 'email', 'value' => 'info@kamalabdulla.com', 'label' => ''],
+        ['id' => 'c-instagram', 'type' => 'instagram', 'value' => '@kamalabdulla', 'label' => ''],
+        ['id' => 'c-whatsapp', 'type' => 'whatsapp', 'value' => '+994 50 123 45 67', 'label' => ''],
+        ['id' => 'c-location', 'type' => 'location', 'value' => 'Bakı, Azərbaycan', 'label' => ''],
+    ],
+    'map' => ['query' => 'Baku, Azerbaijan', 'show' => true],
+];
 /* Yüklənən portfolio şəkilləri: diskdə UPLOAD_DIR, saytda UPLOAD_URL kimi görünür */
 const UPLOAD_DIR = __DIR__ . '/../uploads/portfolio';
 const UPLOAD_URL = 'uploads/portfolio/';
@@ -259,5 +270,16 @@ function get_portfolio(): array
     return [
         'categories' => is_array($saved['categories'] ?? null) ? $saved['categories'] : DEFAULT_CATEGORIES,
         'items' => is_array($saved['items'] ?? null) ? $saved['items'] : DEFAULT_PORTFOLIO,
+    ];
+}
+
+/* ---------- Əlaqə kartları + xəritə ----------
+   data/contact.php-də saxlanılır; hələ yadda saxlanmayıbsa standart məlumatlar. */
+function get_contact(): array
+{
+    $saved = read_json_file(CONTACT_FILE);
+    return [
+        'contacts' => is_array($saved['contacts'] ?? null) ? $saved['contacts'] : DEFAULT_CONTACT['contacts'],
+        'map' => is_array($saved['map'] ?? null) ? $saved['map'] : DEFAULT_CONTACT['map'],
     ];
 }
