@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=20261205-4">
-<link rel="stylesheet" href="admin.css?v=20261205-4">
+<link rel="stylesheet" href="../style.css?v=20261205-5">
+<link rel="stylesheet" href="admin.css?v=20261205-5">
 </head>
 <body>
 
@@ -251,18 +251,23 @@
 
       <form class="auth-form admin-settings-form contact-map-form" id="contactMapForm">
         <h2 class="admin-settings-title">Xəritə</h2>
+        <ol class="map-steps">
+          <li>Telefonda <strong>Google Maps</strong>-da yerinizi açın</li>
+          <li><strong>Paylaş</strong> → <strong>Linki kopyala</strong> basın</li>
+          <li>Linki aşağıya yapışdırın — xəritə dərhal görünəcək</li>
+        </ol>
         <label class="admin-field">
-          <span>Ünvan, koordinat və ya Google Maps linki</span>
-          <input type="text" id="contactMapQuery" placeholder="məs. Nizami küçəsi 10, Bakı  və ya  40.3777, 49.8920">
+          <span>Xəritə linki</span>
+          <textarea id="contactMapQuery" rows="2" placeholder="https://maps.app.goo.gl/...  (ünvan və ya koordinat da yazmaq olar)"></textarea>
         </label>
+        <p class="admin-settings-hint" id="contactMapStatus" hidden></p>
+        <div class="map-embed contact-map-preview" id="contactMapPreview" hidden>
+          <iframe loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Xəritə önizləməsi"></iframe>
+        </div>
         <label class="admin-check">
           <input type="checkbox" id="contactMapShow">
           <span>Xəritəni saytda göstər</span>
         </label>
-        <div class="map-embed contact-map-preview" id="contactMapPreview" hidden>
-          <iframe loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Xəritə önizləməsi"></iframe>
-        </div>
-        <p class="admin-settings-hint">Google Maps-də yeri açıb ünvan sətrindəki linki yapışdıra bilərsiniz. Qısa linklər (maps.app.goo.gl) işləmir — onda ünvanı və ya koordinatı yazın.</p>
         <button type="submit" class="submit-btn">Yadda saxla</button>
       </form>
     </section>
@@ -413,7 +418,7 @@
 
 <div class="admin-toast" id="adminToast"></div>
 
-<script src="../assets/data.js?v=20261205-4"></script>
-<script src="admin.js?v=20261205-4"></script>
+<script src="../assets/data.js?v=20261205-5"></script>
+<script src="admin.js?v=20261205-5"></script>
 </body>
 </html>

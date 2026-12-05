@@ -1302,12 +1302,44 @@ contactTableBody.addEventListener("click", e => {
   if (downId) moveContact(downId, 1);
 });
 
-/* ---------- XƏRİTƏ ---------- */
-function renderContactMapPreview() {
-  const src = mapEmbedSrc(contactMapQuery.value);
+/* ---------- XƏRİTƏ ----------
+   Google Maps-dən kopyalanan istənilən link (qısa maps.app.goo.gl da), iframe
+   kodu, ünvan və ya koordinat yapışdırılır — önizləmə dərhal görünür. Qısa
+   linki brauzer aça bilmir, ona görə server açıb tam linki qaytarır. */
+const contactMapStatus = document.getElementById("contactMapStatus");
+let mapResolveToken = 0;
+
+function setMapStatus(text) {
+  contactMapStatus.hidden = !text;
+  contactMapStatus.textContent = text || "";
+}
+
+function showMapPreview(src) {
   const iframe = contactMapPreview.querySelector("iframe");
   if (src && iframe.getAttribute("src") !== src) iframe.setAttribute("src", src);
   contactMapPreview.hidden = !src;
+}
+
+async function renderContactMapPreview() {
+  const value = contactMapQuery.value.trim();
+  const token = ++mapResolveToken;
+  if (!value) { setMapStatus(""); showMapPreview(""); return; }
+  if (!isShortMapLink(value)) {
+    const src = mapEmbedSrc(value);
+    setMapStatus(src ? "" : "Bu linkdən yeri tapmaq olmadı — ünvanı və ya koordinatı yazın.");
+    showMapPreview(src);
+    return;
+  }
+  setMapStatus("Link açılır…");
+  try {
+    const { res, data } = await adminFetchTo(ADMIN_CONTACT_API, { method: "POST", body: { action: "resolve_map", query: value } });
+    if (token !== mapResolveToken) return;
+    const src = res.ok ? mapEmbedSrc(data.query) : "";
+    setMapStatus(src ? "" : (data.error || "Bu linki açmaq olmadı."));
+    showMapPreview(src);
+  } catch (err) {
+    if (token === mapResolveToken) setMapStatus("Serverə qoşulmaq olmadı.");
+  }
 }
 
 function renderContactMapForm() {
@@ -1319,20 +1351,26 @@ function renderContactMapForm() {
 let mapPreviewTimer = null;
 contactMapQuery.addEventListener("input", () => {
   clearTimeout(mapPreviewTimer);
-  mapPreviewTimer = setTimeout(renderContactMapPreview, 600);
+  mapPreviewTimer = setTimeout(renderContactMapPreview, 500);
+});
+/* Yapışdıranda gözləmədən göstər */
+contactMapQuery.addEventListener("paste", () => {
+  clearTimeout(mapPreviewTimer);
+  setTimeout(renderContactMapPreview, 0);
 });
 
 contactMapForm.addEventListener("submit", async e => {
   e.preventDefault();
   const query = contactMapQuery.value.trim();
-  if (query && !mapEmbedSrc(query)) {
+  if (query && !isShortMapLink(query) && !mapEmbedSrc(query)) {
     alert("Bu linkdən yeri tapmaq olmadı. Ünvanı və ya koordinatı (məs. 40.3777, 49.8920) yazın.");
     return;
   }
   const submitBtn = contactMapForm.querySelector(".submit-btn");
   submitBtn.disabled = true;
-  await saveContact({ contacts: contactState.contacts, map: { query, show: contactMapShow.checked } }, "Xəritə yadda saxlanıldı ✓");
+  const ok = await saveContact({ contacts: contactState.contacts, map: { query, show: contactMapShow.checked } }, "Xəritə yadda saxlanıldı ✓");
   submitBtn.disabled = false;
+  if (ok) renderContactMapForm();
 });
 
 /* ---------- ESC İLƏ BAĞLAMA (bütün admin modallar) ---------- */
