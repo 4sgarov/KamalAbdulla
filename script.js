@@ -97,6 +97,45 @@ function renderAbout() {
   aboutText.innerHTML = paragraphs.map(p => `<p>${escapeHtml(p)}</p>`).join("");
 }
 
+/* ---------- RENDER: ƏLAQƏ ----------
+   Kartlar və xəritə serverdən gəlir (api/contact.php) — admin paneldən idarə olunur */
+const contactGrid = document.getElementById("contactGrid");
+const contactMap = document.getElementById("contactMap");
+let contactData = null;
+
+function renderContact() {
+  if (!contactData) return;
+  contactGrid.innerHTML = contactData.contacts.map(c => {
+    const type = contactType(c.type);
+    const label = c.label || (type.i18n ? t(type.i18n) : type.name);
+    const href = contactHref(c.type, c.value);
+    const external = /^https?:/.test(href) ? ' target="_blank" rel="noopener"' : "";
+    const tag = href ? "a" : "div";
+    return `
+      <${tag} class="contact-card"${href ? ` href="${escapeHtml(href)}"` : ""}${external}>
+        <span class="contact-icon">${contactIconSvg(c.type)}</span>
+        <span class="contact-label">${escapeHtml(label)}</span>
+        <span class="contact-value">${escapeHtml(c.value)}</span>
+      </${tag}>`;
+  }).join("");
+
+  const src = contactData.map && contactData.map.show ? mapEmbedSrc(contactData.map.query) : "";
+  const iframe = contactMap.querySelector("iframe");
+  if (src && iframe.getAttribute("src") !== src) iframe.setAttribute("src", src);
+  contactMap.hidden = !src;
+}
+
+async function loadContact() {
+  try {
+    const res = await fetch("api/contact.php", { cache: "no-store" });
+    if (!res.ok) throw new Error("contact");
+    contactData = await res.json();
+  } catch (e) {
+    contactData = DEFAULT_CONTACT;
+  }
+  renderContact();
+}
+
 /* ---------- RENDER: PORTFOLIO ---------- */
 const portfolioGrid = document.getElementById("portfolioGrid");
 
@@ -888,6 +927,7 @@ window.addEventListener("storage", e => {
 /* ---------- DİL DƏYİŞƏNDƏ YENİDƏN ÇƏKMƏ ---------- */
 function rerenderForLang() {
   renderAbout();
+  renderContact();
   renderPortfolioFilters();
   applyFilter(currentFilter);
   renderSeminars();
@@ -902,6 +942,7 @@ function rerenderForLang() {
 /* ---------- INIT ---------- */
 setLang(savedLang);
 loadPortfolio();
+loadContact();
 
 /* Payriff-dən qayıdanda (?payment=success|fail|pending) nəticəni göstəririk */
 const paymentResult = new URLSearchParams(location.search).get("payment");
