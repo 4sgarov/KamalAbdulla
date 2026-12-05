@@ -298,20 +298,43 @@ function contactHref(type, raw) {
   return "";
 }
 
-/* Xəritə üçün: ünvan, "40.40, 49.86" kimi koordinat və ya Google Maps linki
-   (@lat,lng və ya ?q= olan) — hamısı embed linkinə çevrilir */
+/* Xəritə üçün: ünvan, "40.40, 49.86" kimi koordinat, Google Maps linki və ya
+   Google-un "Xəritəni yerləşdir" (iframe) kodu — hamısı embed linkinə çevrilir.
+   Qısa paylaşım linkləri (maps.app.goo.gl) əvvəlcə serverdə açılır. */
+const SHORT_MAP_LINK_RE = /^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs)\//i;
+
+function extractMapInput(query) {
+  const text = String(query || "").trim();
+  const iframe = text.match(/src=["']([^"']+)["']/i);
+  if (iframe) return iframe[1].replace(/&amp;/g, "&");
+  const url = text.match(/https?:\/\/[^\s"'<>]+/i);
+  return url ? url[0] : text;
+}
+
+function isShortMapLink(query) {
+  return SHORT_MAP_LINK_RE.test(extractMapInput(query));
+}
+
 function mapEmbedSrc(query) {
-  let q = String(query || "").trim();
+  let q = extractMapInput(query);
   if (!q) return "";
+  if (/^https:\/\/www\.google\.com\/maps\/embed\?/i.test(q)) return q;
   if (/^https?:\/\//i.test(q)) {
+    if (SHORT_MAP_LINK_RE.test(q)) return "";
+    const pin = q.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
     const at = q.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
     let fromParam = "";
     try {
       const url = new URL(q);
-      fromParam = url.searchParams.get("q") || url.searchParams.get("query") || url.searchParams.get("ll") || "";
+      const cid = url.searchParams.get("cid");
+      if (cid && /^\d+$/.test(cid)) return "https://maps.google.com/maps?cid=" + cid + "&output=embed";
+      fromParam = url.searchParams.get("q") || url.searchParams.get("query") || url.searchParams.get("ll") || url.searchParams.get("destination") || "";
     } catch (e) {}
     const place = q.match(/\/place\/([^/@?]+)/);
-    q = at ? at[1] + "," + at[2] : fromParam || (place ? decodeURIComponent(place[1].replace(/\+/g, " ")) : "");
+    q = pin ? pin[1] + "," + pin[2]
+      : fromParam ? fromParam
+      : at ? at[1] + "," + at[2]
+      : place ? decodeURIComponent(place[1].replace(/\+/g, " ")) : "";
     if (!q) return "";
   }
   return "https://www.google.com/maps?q=" + encodeURIComponent(q) + "&output=embed";
