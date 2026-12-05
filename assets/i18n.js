@@ -24,6 +24,8 @@ const I18N = {
 
     "contact.email": "Email",
     "contact.location": "Məkan",
+    "contact.phone": "Telefon",
+    "contact.website": "Vebsayt",
     "contact.locationValue": "Bakı, Azərbaycan",
     "contact.map": "Xəritədə məkan",
 
@@ -112,6 +114,8 @@ const I18N = {
 
     "contact.email": "Email",
     "contact.location": "Location",
+    "contact.phone": "Phone",
+    "contact.website": "Website",
     "contact.locationValue": "Baku, Azerbaijan",
     "contact.map": "Location on the map",
 
@@ -200,6 +204,8 @@ const I18N = {
 
     "contact.email": "Email",
     "contact.location": "Адрес",
+    "contact.phone": "Телефон",
+    "contact.website": "Сайт",
     "contact.locationValue": "Баку, Азербайджан",
     "contact.map": "Место на карте",
 

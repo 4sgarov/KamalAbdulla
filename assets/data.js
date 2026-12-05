@@ -218,3 +218,101 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 }
+
+/* ---------- ƏLAQƏ (sayt və admin panel üçün ortaq) ----------
+   Əlaqə kartları və xəritə serverdə saxlanılır (api/contact.php).
+   Hər növün ikonu, adı və linki buradan qurulur — admin yalnız növü
+   və dəyəri (email, nömrə, istifadəçi adı, ünvan) yazır. */
+const CONTACT_ICONS = {
+  email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  whatsapp: '<path d="M4 20l1.4-4A8 8 0 1 1 9 19.5z"/><path d="M8.5 9.5c0 3.5 3 6.5 6.5 6.5.6 0 1-.4 1-1v-1.2c0-.4-.3-.7-.7-.8l-1.7-.4c-.3-.1-.6 0-.8.2l-.5.6c-1.2-.6-2.2-1.6-2.8-2.8l.6-.5c.2-.2.3-.5.2-.8L10 7.2c-.1-.4-.4-.7-.8-.7H8c-.6 0-1 .4-1 1 .1.1.1.1 1.5 2z"/>',
+  instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1"/>',
+  telegram: '<path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/><path d="M9 13l12-9"/>',
+  facebook: '<path d="M15 3h-2a4 4 0 0 0-4 4v3H7v4h2v7h4v-7h3l1-4h-4V7a1 1 0 0 1 1-1h2z"/>',
+  tiktok: '<path d="M14 3v11a4 4 0 1 1-4-4"/><path d="M14 3c0 3 2 5 5 5"/>',
+  youtube: '<rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9l5 3-5 3z"/>',
+  website: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  location: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'
+};
+
+const CONTACT_TYPES = [
+  { id: "email", name: "Email", i18n: "contact.email", placeholder: "info@kamalabdulla.com" },
+  { id: "phone", name: "Telefon", i18n: "contact.phone", placeholder: "+994 50 123 45 67" },
+  { id: "whatsapp", name: "WhatsApp", placeholder: "+994 50 123 45 67" },
+  { id: "instagram", name: "Instagram", placeholder: "@kamalabdulla" },
+  { id: "telegram", name: "Telegram", placeholder: "@kamalabdulla" },
+  { id: "facebook", name: "Facebook", placeholder: "kamalabdulla və ya link" },
+  { id: "tiktok", name: "TikTok", placeholder: "@kamalabdulla" },
+  { id: "youtube", name: "YouTube", placeholder: "@kamalabdulla və ya link" },
+  { id: "website", name: "Vebsayt", i18n: "contact.website", placeholder: "https://..." },
+  { id: "location", name: "Məkan", i18n: "contact.location", placeholder: "Bakı, Azərbaycan" }
+];
+
+const DEFAULT_CONTACT = {
+  contacts: [
+    { id: "c-email", type: "email", value: "info@kamalabdulla.com", label: "" },
+    { id: "c-instagram", type: "instagram", value: "@kamalabdulla", label: "" },
+    { id: "c-whatsapp", type: "whatsapp", value: "+994 50 123 45 67", label: "" },
+    { id: "c-location", type: "location", value: "Bakı, Azərbaycan", label: "" }
+  ],
+  map: { query: "Baku, Azerbaijan", show: true }
+};
+
+function contactType(id) {
+  return CONTACT_TYPES.find(t => t.id === id) || CONTACT_TYPES[0];
+}
+
+function contactIconSvg(type) {
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+    (CONTACT_ICONS[type] || CONTACT_ICONS.website) + "</svg>";
+}
+
+/* Yalnız http(s) linki qəbul edir — "javascript:" və s. heç vaxt link olmur */
+function safeHttpUrl(value) {
+  try {
+    const url = new URL(/^https?:\/\//i.test(value) ? value : "https://" + value);
+    return /^https?:$/.test(url.protocol) ? url.href : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+function contactHref(type, raw) {
+  const value = String(raw || "").trim();
+  const handle = value.replace(/^@/, "");
+  const digits = value.replace(/[^\d]/g, "");
+  const isUrl = /^https?:\/\//i.test(value);
+  switch (type) {
+    case "email": return "mailto:" + value;
+    case "phone": return "tel:+" + digits;
+    case "whatsapp": return "https://wa.me/" + digits;
+    case "instagram": return isUrl ? safeHttpUrl(value) : "https://instagram.com/" + encodeURIComponent(handle);
+    case "telegram": return isUrl ? safeHttpUrl(value) : "https://t.me/" + encodeURIComponent(handle);
+    case "facebook": return isUrl ? safeHttpUrl(value) : "https://facebook.com/" + encodeURIComponent(handle);
+    case "tiktok": return isUrl ? safeHttpUrl(value) : "https://www.tiktok.com/@" + encodeURIComponent(handle);
+    case "youtube": return isUrl ? safeHttpUrl(value) : "https://www.youtube.com/@" + encodeURIComponent(handle);
+    case "website": return safeHttpUrl(value);
+    case "location": return "https://maps.google.com/?q=" + encodeURIComponent(value);
+  }
+  return "";
+}
+
+/* Xəritə üçün: ünvan, "40.40, 49.86" kimi koordinat və ya Google Maps linki
+   (@lat,lng və ya ?q= olan) — hamısı embed linkinə çevrilir */
+function mapEmbedSrc(query) {
+  let q = String(query || "").trim();
+  if (!q) return "";
+  if (/^https?:\/\//i.test(q)) {
+    const at = q.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+    let fromParam = "";
+    try {
+      const url = new URL(q);
+      fromParam = url.searchParams.get("q") || url.searchParams.get("query") || url.searchParams.get("ll") || "";
+    } catch (e) {}
+    const place = q.match(/\/place\/([^/@?]+)/);
+    q = at ? at[1] + "," + at[2] : fromParam || (place ? decodeURIComponent(place[1].replace(/\+/g, " ")) : "");
+    if (!q) return "";
+  }
+  return "https://www.google.com/maps?q=" + encodeURIComponent(q) + "&output=embed";
+}
