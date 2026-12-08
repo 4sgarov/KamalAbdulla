@@ -953,3 +953,123 @@
 #contactMapQuery {
   word-break: break-all;
 }
+
+/* ---------- ÖDƏNİŞ / WHATSAPP ---------- */
+.payment-status.awaiting { color: #f0c040; }
+.payment-status.refunded { color: #ff9f43; }
+
+.admin-cell-contact a {
+  display: block;
+  white-space: nowrap;
+}
+
+.admin-email {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.admin-email:hover { color: var(--accent); }
+
+.copy-field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.copy-field input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.chewick-urls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+}
+
+#waTemplate {
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.wa-vars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.wa-vars button {
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, .15);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wa-vars button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wa-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* WhatsApp mesajı kimi görünən önizləmə */
+.wa-bubble {
+  align-self: flex-start;
+  max-width: 340px;
+  padding: 10px 12px;
+  background: #005c4b;
+  border-radius: 10px 10px 10px 2px;
+  color: #e9edef;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wa-test {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+}
+
+.wa-test input {
+  flex: 1;
+  min-width: 180px;
+}
+
+/* Ayarlar formalarında select və textarea input kimi görünsün */
+.admin-settings-form select,
+.admin-settings-form textarea {
+  background: var(--panel-2);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  padding: 14px 16px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+}
+
+.admin-settings-form select:focus,
+.admin-settings-form textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}

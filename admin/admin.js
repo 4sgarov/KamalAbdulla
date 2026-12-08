@@ -181,8 +181,10 @@ const BOOKING_STATUS_LABELS = {
 
 const PAYMENT_STATUS_LABELS = {
   paid: "Ödənilib",
-  unpaid: "Ödənilməyib",
+  unpaid: "Ödənişsiz",
+  awaiting: "Ödəniş gözlənilir",
   failed: "Ödəniş alınmadı",
+  refunded: "Geri qaytarılıb",
 };
 
 let allBookings = [];
@@ -215,24 +217,41 @@ function renderBookingsTable() {
   bookingsEmpty.hidden = list.length > 0;
   bookingsTableBody.innerHTML = list.map(b => {
     const status = bookingStatus(b);
+    const id = escapeHtml(b.id);
+    const phoneHref = String(b.phone || "").replace(/[^\d+]/g, "");
+    let wa = "—";
+    if (b.whatsapp_sent_at) {
+      wa = `<span class="payment-status paid" title="${escapeHtml(new Date(b.whatsapp_sent_at).toLocaleString("az"))}">Göndərilib</span>`;
+    } else if (b.whatsapp_error) {
+      wa = `<span class="payment-status failed" title="${escapeHtml(b.whatsapp_error)}">Getmədi</span>`;
+    }
+    const canSendWa = status === "approved" || b.payment === "paid";
     return `
     <tr>
       <td>${escapeHtml(formatBookingDate(b.date))}</td>
       <td class="admin-cell-time">${escapeHtml(formatBookingRange(b))}</td>
       <td>${escapeHtml(b.name)}</td>
-      <td><a class="admin-phone" href="tel:${escapeHtml(String(b.phone).replace(/[^\d+]/g, ""))}">${escapeHtml(b.phone)}</a></td>
+      <td class="admin-cell-contact">
+        <a class="admin-phone" href="tel:${escapeHtml(phoneHref)}">${escapeHtml(b.phone)}</a>
+        ${b.email ? `<a class="admin-email" href="mailto:${escapeHtml(b.email)}">${escapeHtml(b.email)}</a>` : ""}
+      </td>
       <td class="admin-cell-time">
         ${b.total !== undefined ? escapeHtml(b.total + " AZN") : "—"}
-        ${b.payment ? `<span class="payment-status ${escapeHtml(b.payment)}">${PAYMENT_STATUS_LABELS[b.payment] || ""}</span>` : ""}
-        ${b.payriff_order_id && b.payment !== "paid" ? `<button class="admin-link-btn" data-action="check_payment" data-id="${escapeHtml(b.id)}">Yoxla</button>` : ""}
+        ${b.payment ? `<span class="payment-status ${escapeHtml(b.payment)}">${PAYMENT_STATUS_LABELS[b.payment] || escapeHtml(b.payment)}</span>` : ""}
+        ${b.amount_mismatch ? `<span class="payment-status failed" title="Ödənilən: ${escapeHtml(String(b.paid_amount))} AZN">Məbləğ fərqlidir</span>` : ""}
+        ${b.conflict ? `<span class="payment-status failed" title="Ödənilib, amma bu saat artıq başqa təsdiqlənmiş rezervasiyadadır">Saat dolu!</span>` : ""}
+      </td>
+      <td class="admin-cell-time">
+        ${wa}
+        ${canSendWa ? `<button class="admin-link-btn" data-action="resend_whatsapp" data-id="${id}">${b.whatsapp_sent_at ? "Yenidən göndər" : "Göndər"}</button>` : ""}
       </td>
       <td class="admin-cell-muted admin-cell-note">${escapeHtml(b.message || "—")}</td>
       <td><span class="booking-status ${status}">${BOOKING_STATUS_LABELS[status]}</span></td>
       <td>
         <div class="admin-row-actions">
-          ${status !== "approved" ? `<button class="admin-text-btn approve" data-action="approve" data-id="${escapeHtml(b.id)}">Təsdiqlə</button>` : ""}
-          ${status !== "rejected" ? `<button class="admin-text-btn" data-action="reject" data-id="${escapeHtml(b.id)}">İmtina</button>` : ""}
-          <button class="admin-icon-btn danger" data-action="delete" data-id="${escapeHtml(b.id)}" aria-label="Sil">${ICON_DELETE}</button>
+          ${status !== "approved" ? `<button class="admin-text-btn approve" data-action="approve" data-id="${id}">Təsdiqlə</button>` : ""}
+          ${status !== "rejected" ? `<button class="admin-text-btn" data-action="reject" data-id="${id}">İmtina</button>` : ""}
+          <button class="admin-icon-btn danger" data-action="delete" data-id="${id}" aria-label="Sil">${ICON_DELETE}</button>
         </div>
       </td>
     </tr>`;
@@ -271,6 +290,7 @@ bookingsTableBody.addEventListener("click", async e => {
   if (!btn) return;
   const { action, id } = btn.dataset;
   if (action === "delete" && !confirm("Bu rezervasiya silinsin?")) return;
+  if (action === "resend_whatsapp" && !confirm("Müştəriyə WhatsApp mesajı göndərilsin?")) return;
 
   btn.disabled = true;
   try {
@@ -280,7 +300,7 @@ bookingsTableBody.addEventListener("click", async e => {
         approve: "Təsdiqləndi — saatlar saytda dolu görünür",
         reject: "İmtina edildi",
         delete: "Silindi",
-        check_payment: "Ödəniş statusu: " + (PAYMENT_STATUS_LABELS[data.payment] || data.payment),
+        resend_whatsapp: "WhatsApp mesajı göndərildi ✓",
       }[action]);
     } else if (res.status !== 401) {
       showToast(data.error || "Xəta baş verdi");
@@ -305,45 +325,179 @@ function renderPriceExample() {
   priceExample.textContent = `Məsələn: 1 saat — ${price} AZN, 2 saat — ${price * 2} AZN, 3 saat — ${price * 3} AZN`;
 }
 
-const payriffForm = document.getElementById("payriffForm");
-const payriffSecret = document.getElementById("payriffSecret");
-const payriffStatus = document.getElementById("payriffStatus");
-const payriffDisable = document.getElementById("payriffDisable");
+/* ---------- CHEWICK (onlayn ödəniş) ----------
+   Şifrə və API açarı serverdə saxlanılır və heç vaxt geri göstərilmir —
+   boş saxlansa köhnəsi qalır. Callback və Redirect URL Chewick komandasına verilir. */
+const chewickForm = document.getElementById("chewickForm");
+const chewickStatus = document.getElementById("chewickStatus");
+const chewickEnv = document.getElementById("chewickEnv");
+const chewickUsername = document.getElementById("chewickUsername");
+const chewickPassword = document.getElementById("chewickPassword");
+const chewickApiKey = document.getElementById("chewickApiKey");
+const chewickKeepHint = document.getElementById("chewickKeepHint");
+const chewickDisable = document.getElementById("chewickDisable");
+const chewickUrls = document.getElementById("chewickUrls");
 
-function renderPayriffStatus(configured) {
-  payriffStatus.textContent = configured ? "Qoşulub — ödəniş aktivdir" : "Qoşulmayıb — rezervasiyalar ödənişsiz qəbul olunur";
-  payriffStatus.classList.toggle("is-on", !!configured);
-  payriffDisable.hidden = !configured;
+function renderChewick(settings) {
+  const on = !!settings.chewick_configured;
+  chewickStatus.textContent = on
+    ? `Qoşulub (${settings.chewick_env === "uat" ? "Test" : "Real"}) — müştərilər onlayn ödəyir`
+    : "Qoşulmayıb — rezervasiyalar ödənişsiz qəbul olunur, admin təsdiqləyir";
+  chewickStatus.classList.toggle("is-on", on);
+  chewickDisable.hidden = !on;
+  chewickKeepHint.hidden = !on;
+  chewickEnv.value = settings.chewick_env || "prod";
+  if (document.activeElement !== chewickUsername) chewickUsername.value = settings.chewick_username || "";
+  chewickUrls.hidden = !settings.chewick_callback_url;
+  document.getElementById("chewickCallbackUrl").value = settings.chewick_callback_url || "";
+  document.getElementById("chewickRedirectUrl").value = settings.chewick_redirect_url || "";
 }
 
-async function savePayriffSecret(secret) {
+chewickForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const submitBtn = chewickForm.querySelector(".submit-btn");
+  submitBtn.disabled = true;
   try {
-    const { res, data } = await adminFetch({ method: "POST", body: { action: "set_payriff", secret } });
+    const { res, data } = await adminFetch({ method: "POST", body: {
+      action: "set_chewick",
+      env: chewickEnv.value,
+      username: chewickUsername.value.trim(),
+      password: chewickPassword.value,
+      api_key: chewickApiKey.value.trim(),
+    } });
     if (res.ok) {
-      payriffSecret.value = "";
-      renderPayriffStatus(data.settings && data.settings.payriff_configured);
-      showToast(secret ? "Payriff qoşuldu" : "Onlayn ödəniş söndürüldü");
+      chewickPassword.value = "";
+      chewickApiKey.value = "";
+      renderChewick(data.settings);
+      showToast("Chewick qoşuldu ✓ Giriş uğurludur");
     } else if (res.status !== 401) {
-      showToast(data.error || "Xəta baş verdi");
+      alert(data.error || "Xəta baş verdi");
     }
   } catch (err) {
     showToast("Serverə qoşulmaq olmadı");
   }
-}
-
-payriffForm.addEventListener("submit", e => {
-  e.preventDefault();
-  const secret = payriffSecret.value.trim();
-  if (!secret) { showToast("Açarı yapışdırın"); return; }
-  savePayriffSecret(secret);
+  submitBtn.disabled = false;
 });
 
-payriffDisable.addEventListener("click", () => {
-  if (confirm("Onlayn ödəniş söndürülsün? Rezervasiyalar ödənişsiz qəbul olunacaq.")) savePayriffSecret("");
+chewickDisable.addEventListener("click", async () => {
+  if (!confirm("Onlayn ödəniş söndürülsün? Rezervasiyalar ödənişsiz qəbul olunacaq.")) return;
+  const { res, data } = await adminFetch({ method: "POST", body: { action: "disable_chewick" } });
+  if (res.ok) { renderChewick(data.settings); showToast("Onlayn ödəniş söndürüldü"); }
+});
+
+document.querySelectorAll("[data-copy]").forEach(btn => btn.addEventListener("click", async () => {
+  const input = document.getElementById(btn.dataset.copy);
+  try { await navigator.clipboard.writeText(input.value); } catch (e) { input.select(); document.execCommand("copy"); }
+  showToast("Kopyalandı");
+}));
+
+/* ---------- WHATSAPP (Green API) ---------- */
+const whatsappForm = document.getElementById("whatsappForm");
+const whatsappStatus = document.getElementById("whatsappStatus");
+const waApiUrl = document.getElementById("waApiUrl");
+const waInstanceId = document.getElementById("waInstanceId");
+const waToken = document.getElementById("waToken");
+const waKeepHint = document.getElementById("waKeepHint");
+const waTemplate = document.getElementById("waTemplate");
+const waEnabled = document.getElementById("waEnabled");
+const waPreview = document.getElementById("waPreview");
+let waDefaultTemplate = "";
+
+/* Serverdəki whatsapp_message() ilə eyni əvəzləmələr */
+function renderWaPreview() {
+  const price = Number(pricePerHourInput.value) || 0;
+  const tomorrow = new Date(Date.now() + 86400000);
+  const vars = {
+    "{ad}": "Aysel", "{soyad}": "Məmmədova",
+    "{tarix}": `${String(tomorrow.getDate()).padStart(2, "0")}.${String(tomorrow.getMonth() + 1).padStart(2, "0")}.${tomorrow.getFullYear()}`,
+    "{baslangic}": "12:00", "{bitme}": "14:00", "{saat}": "2", "{mebleg}": String(price * 2),
+  };
+  waPreview.textContent = waTemplate.value.replace(/\{(ad|soyad|tarix|baslangic|bitme|saat|mebleg)\}/g, m => vars[m]);
+}
+
+function renderWhatsapp(settings) {
+  const configured = !!settings.wa_configured;
+  const on = configured && settings.wa_enabled;
+  whatsappStatus.textContent = on ? "Aktivdir — mesajlar avtomatik gedir"
+    : configured ? "Qoşulub, amma avtomatik göndərmə söndürülüb" : "Qoşulmayıb";
+  whatsappStatus.classList.toggle("is-on", on);
+  waKeepHint.hidden = !configured;
+  waDefaultTemplate = settings.wa_default_template || "";
+  if (!whatsappForm.contains(document.activeElement)) {
+    waApiUrl.value = settings.wa_api_url || "https://api.green-api.com";
+    waInstanceId.value = settings.wa_instance_id || "";
+    waTemplate.value = settings.wa_template || waDefaultTemplate;
+    waEnabled.checked = !!settings.wa_enabled;
+  }
+  renderWaPreview();
+}
+
+waTemplate.addEventListener("input", renderWaPreview);
+
+document.getElementById("waVars").addEventListener("click", e => {
+  const v = e.target.closest("[data-var]")?.dataset.var;
+  if (!v) return;
+  const start = waTemplate.selectionStart ?? waTemplate.value.length;
+  const end = waTemplate.selectionEnd ?? start;
+  waTemplate.value = waTemplate.value.slice(0, start) + v + waTemplate.value.slice(end);
+  waTemplate.focus();
+  waTemplate.selectionStart = waTemplate.selectionEnd = start + v.length;
+  renderWaPreview();
+});
+
+document.getElementById("waResetTemplate").addEventListener("click", () => {
+  if (waDefaultTemplate && confirm("Mesaj standart mətnə qaytarılsın?")) {
+    waTemplate.value = waDefaultTemplate;
+    renderWaPreview();
+  }
+});
+
+whatsappForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const submitBtn = whatsappForm.querySelector(".submit-btn");
+  submitBtn.disabled = true;
+  try {
+    const { res, data } = await adminFetch({ method: "POST", body: {
+      action: "set_whatsapp",
+      enabled: waEnabled.checked,
+      api_url: waApiUrl.value.trim(),
+      instance_id: waInstanceId.value.trim(),
+      token: waToken.value.trim(),
+      template: waTemplate.value,
+    } });
+    if (res.ok) {
+      waToken.value = "";
+      document.activeElement.blur();
+      renderWhatsapp(data.settings);
+      if (waEnabled.checked && !data.settings.wa_enabled) alert("Yadda saxlanıldı. Avtomatik göndərmə üçün idInstance və apiTokenInstance lazımdır.");
+      else showToast("Yadda saxlanıldı ✓");
+    } else if (res.status !== 401) {
+      alert(data.error || "Xəta baş verdi");
+    }
+  } catch (err) {
+    showToast("Serverə qoşulmaq olmadı");
+  }
+  submitBtn.disabled = false;
+});
+
+document.getElementById("waTestBtn").addEventListener("click", async () => {
+  const phone = document.getElementById("waTestPhone").value.replace(/\D+/g, "");
+  if (phone.length < 8) { alert("Nömrəni ölkə kodu ilə yazın, məs. 994501234567"); return; }
+  const btn = document.getElementById("waTestBtn");
+  btn.disabled = true;
+  try {
+    const { res, data } = await adminFetch({ method: "POST", body: { action: "test_whatsapp", phone } });
+    if (res.ok) showToast("Test mesajı göndərildi ✓");
+    else if (res.status !== 401) alert(data.error || "Göndərmək olmadı");
+  } catch (err) {
+    showToast("Serverə qoşulmaq olmadı");
+  }
+  btn.disabled = false;
 });
 
 function renderSettings(settings) {
-  renderPayriffStatus(settings.payriff_configured);
+  renderChewick(settings);
+  renderWhatsapp(settings);
   /* İstifadəçi hazırda yazırsa, dəyəri üstündən yazmırıq */
   if (document.activeElement !== pricePerHourInput) {
     pricePerHourInput.value = settings.price_per_hour;
@@ -351,7 +505,7 @@ function renderSettings(settings) {
   renderPriceExample();
 }
 
-pricePerHourInput.addEventListener("input", renderPriceExample);
+pricePerHourInput.addEventListener("input", () => { renderPriceExample(); renderWaPreview(); });
 
 priceForm.addEventListener("submit", async e => {
   e.preventDefault();

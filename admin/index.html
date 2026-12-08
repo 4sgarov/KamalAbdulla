@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=20261205-5">
-<link rel="stylesheet" href="admin.css?v=20261205-5">
+<link rel="stylesheet" href="../style.css?v=20261208-1">
+<link rel="stylesheet" href="admin.css?v=20261208-1">
 </head>
 <body>
 
@@ -120,7 +120,7 @@
       <div class="admin-table-wrap">
         <table class="admin-table">
           <thead>
-            <tr><th>Tarix</th><th>Saat</th><th>Ad Soyad</th><th>Telefon</th><th>Məbləğ</th><th>Qeyd</th><th>Status</th><th></th></tr>
+            <tr><th>Tarix</th><th>Saat</th><th>Ad Soyad</th><th>Əlaqə</th><th>Ödəniş</th><th>WhatsApp</th><th>Qeyd</th><th>Status</th><th></th></tr>
           </thead>
           <tbody id="bookingsTableBody"></tbody>
         </table>
@@ -143,14 +143,73 @@
         <button type="submit" class="submit-btn">Yadda saxla</button>
       </form>
 
-      <form class="auth-form admin-settings-form" id="payriffForm">
-        <h2 class="admin-settings-title">Onlayn ödəniş (Payriff)</h2>
-        <p class="admin-settings-hint">Status: <strong id="payriffStatus">—</strong></p>
-        <p class="admin-settings-hint">Ziyarətçi rezervasiya edəndə tam məbləği kartla, Apple Pay və ya Google Pay ilə ödəyir. Açarı Payriff kabinetindən (Secret key) götürüb bura yapışdırın.</p>
-        <input type="password" id="payriffSecret" placeholder="Payriff Secret key" autocomplete="off">
+      <form class="auth-form admin-settings-form" id="chewickForm" autocomplete="off">
+        <h2 class="admin-settings-title">Onlayn ödəniş (Chewick)</h2>
+        <p class="admin-settings-hint">Status: <strong id="chewickStatus">—</strong></p>
+        <p class="admin-settings-hint">Müştəri rezervasiya formunu doldurub Chewick ödəniş səhifəsinə keçir. Ödəniş təsdiqlənəndə rezervasiya avtomatik təsdiqlənir və WhatsApp mesajı gedir. Məlumatları Chewick verir.</p>
+        <label class="admin-field">
+          <span>Mühit</span>
+          <select id="chewickEnv">
+            <option value="prod">Real (Prod)</option>
+            <option value="uat">Test (UAT)</option>
+          </select>
+        </label>
+        <input type="text" id="chewickUsername" placeholder="İstifadəçi adı (username)" autocomplete="off">
+        <input type="password" id="chewickPassword" placeholder="Şifrə (password)" autocomplete="new-password">
+        <input type="password" id="chewickApiKey" placeholder="API açarı (apiKey)" autocomplete="off">
+        <p class="admin-settings-hint" id="chewickKeepHint" hidden>Şifrə və API açarı yadda saxlanılıb — dəyişmək istəmirsinizsə boş saxlayın.</p>
         <div class="admin-settings-actions">
-          <button type="submit" class="submit-btn">Yadda saxla</button>
-          <button type="button" class="admin-text-btn" id="payriffDisable">Ödənişi söndür</button>
+          <button type="submit" class="submit-btn">Yadda saxla və yoxla</button>
+          <button type="button" class="admin-text-btn" id="chewickDisable" hidden>Ödənişi söndür</button>
+        </div>
+        <div class="chewick-urls" id="chewickUrls" hidden>
+          <p class="admin-settings-hint"><strong>Bu iki ünvanı Chewick komandasına göndərin</strong> — onlar hesabınıza qeyd edəcəklər:</p>
+          <label class="admin-field">
+            <span>Callback URL (gizli açar daxildir — yalnız Chewick-ə verin)</span>
+            <div class="copy-field"><input type="text" id="chewickCallbackUrl" readonly><button type="button" class="admin-text-btn" data-copy="chewickCallbackUrl">Kopyala</button></div>
+          </label>
+          <label class="admin-field">
+            <span>Redirect URL</span>
+            <div class="copy-field"><input type="text" id="chewickRedirectUrl" readonly><button type="button" class="admin-text-btn" data-copy="chewickRedirectUrl">Kopyala</button></div>
+          </label>
+        </div>
+      </form>
+
+      <form class="auth-form admin-settings-form" id="whatsappForm" autocomplete="off">
+        <h2 class="admin-settings-title">WhatsApp avtomatik mesaj (Green API)</h2>
+        <p class="admin-settings-hint">Status: <strong id="whatsappStatus">—</strong></p>
+        <p class="admin-settings-hint">Ödəniş təsdiqlənəndə (və ya rezervasiyanı əl ilə təsdiqləyəndə) müştəriyə Kamalın WhatsApp nömrəsindən mesaj gedir. green-api.com-da instans yaradın, Kamalın WhatsApp-ı ilə QR kodu skan edin, sonra apiUrl, idInstance və apiTokenInstance-ı bura yazın.</p>
+        <input type="text" id="waApiUrl" placeholder="apiUrl (məs. https://api.green-api.com)">
+        <input type="text" id="waInstanceId" placeholder="idInstance (məs. 1101234567)" inputmode="numeric">
+        <input type="password" id="waToken" placeholder="apiTokenInstance" autocomplete="off">
+        <p class="admin-settings-hint" id="waKeepHint" hidden>Token yadda saxlanılıb — dəyişmək istəmirsinizsə boş saxlayın.</p>
+        <label class="admin-field">
+          <span>Mesaj mətni</span>
+          <textarea id="waTemplate" rows="9"></textarea>
+        </label>
+        <div class="wa-vars" id="waVars">
+          <span>Mətnə əlavə et:</span>
+          <button type="button" data-var="{ad}">Ad</button>
+          <button type="button" data-var="{soyad}">Soyad</button>
+          <button type="button" data-var="{tarix}">Tarix</button>
+          <button type="button" data-var="{baslangic}">Başlanğıc saatı</button>
+          <button type="button" data-var="{bitme}">Bitmə saatı</button>
+          <button type="button" data-var="{saat}">Neçə saat</button>
+          <button type="button" data-var="{mebleg}">Məbləğ</button>
+        </div>
+        <div class="wa-preview">
+          <span class="admin-settings-hint">Önizləmə (nümunə məlumatla):</span>
+          <div class="wa-bubble" id="waPreview"></div>
+        </div>
+        <button type="button" class="admin-text-btn" id="waResetTemplate">Standart mətnə qaytar</button>
+        <label class="admin-check">
+          <input type="checkbox" id="waEnabled">
+          <span>Avtomatik mesaj göndərilsin</span>
+        </label>
+        <button type="submit" class="submit-btn">Yadda saxla</button>
+        <div class="wa-test">
+          <input type="tel" id="waTestPhone" placeholder="Test üçün nömrə, məs. 994501234567" inputmode="numeric">
+          <button type="button" class="admin-text-btn" id="waTestBtn">Test mesajı göndər</button>
         </div>
       </form>
 
@@ -418,7 +477,7 @@
 
 <div class="admin-toast" id="adminToast"></div>
 
-<script src="../assets/data.js?v=20261205-5"></script>
-<script src="admin.js?v=20261205-5"></script>
+<script src="../assets/data.js?v=20261208-1"></script>
+<script src="admin.js?v=20261208-1"></script>
 </body>
 </html>
