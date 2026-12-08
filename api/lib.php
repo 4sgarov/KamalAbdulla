@@ -12,6 +12,11 @@
  *
  * Rezervasiya saat aralığıdır: "time" — başlanğıc, "end" — bitmə (məs. 12:00–14:00).
  * Köhnə rezervasiyalarda "end" yoxdursa, bir saat sayılır.
+ *
+ * Ödəniş (Chewick, linklə ödəniş): rezervasiya yaradılanda tək istifadəlik link
+ * açılır, ödəniş baş tutanda Chewick api/chewick-callback.php-yə xəbər göndərir.
+ * Ödənilən rezervasiya avtomatik təsdiqlənir və müştəriyə WhatsApp mesajı
+ * (Green API) gedir. payment: unpaid | awaiting | paid | failed | refunded.
  */
 declare(strict_types=1);
 
@@ -53,8 +58,32 @@ const DEFAULT_PORTFOLIO = [
     ['id' => 'port-5', 'category' => 'fine-art', 'img' => 'assets/portfolio-5.svg', 'title' => 'Layihə 05'],
     ['id' => 'port-6', 'category' => 'realism', 'img' => 'assets/portfolio-6.svg', 'title' => 'Layihə 06'],
 ];
-const DEFAULT_SETTINGS = ['price_per_hour' => 25, 'payriff_secret' => ''];
-const PAYRIFF_API = 'https://api.payriff.com';
+const DEFAULT_WHATSAPP_TEMPLATE = "Salam, {ad} {soyad}! 👋\n\n"
+    . "Rezervasiyanız təsdiqləndi ✅\n"
+    . "📅 Tarix: {tarix}\n"
+    . "🕐 Saat: {baslangic} – {bitme}\n"
+    . "💳 Ödənilib: {mebleg} AZN\n\n"
+    . "Sizi gözləyirik!\n"
+    . "Kamal Abdulla";
+const DEFAULT_SETTINGS = [
+    'price_per_hour' => 25,
+    /* Chewick (linklə ödəniş) — giriş məlumatları heç vaxt brauzerə qaytarılmır */
+    'chewick_env' => 'prod',
+    'chewick_username' => '',
+    'chewick_password' => '',
+    'chewick_api_key' => '',
+    'chewick_callback_secret' => '',
+    /* WhatsApp (Green API) */
+    'wa_enabled' => false,
+    'wa_api_url' => 'https://api.green-api.com',
+    'wa_instance_id' => '',
+    'wa_token' => '',
+    'wa_template' => DEFAULT_WHATSAPP_TEMPLATE,
+];
+const CHEWICK_HOSTS = ['prod' => 'https://merchant-gw.chewick.com', 'uat' => 'https://merchant-gw.uat.chewick.com'];
+const CHEWICK_TOKEN_FILE = __DIR__ . '/../data/chewick-token.php';
+/* Ödənişi gözləyən rezervasiya saatı bu qədər dəqiqə başqalarına bağlı qalır */
+const PAYMENT_HOLD_MINUTES = 20;
 const DATA_GUARD = "<?php http_response_code(404); exit; ?>\n";
 
 date_default_timezone_set('Asia/Baku');
@@ -140,12 +169,21 @@ function valid_end(string $start, string $end): bool
         && hour_of($end) <= hour_of(END_LIMIT);
 }
 
-/** Həmin gün admin tərəfindən təsdiqlənmiş (dolu) saatlar — hər tutulmuş saatın başlanğıcı */
-function booked_times(array $bookings, string $date): array
+/** Saatı tutan rezervasiya: təsdiqlənmiş və ya ödəniş səhifəsinə yenicə keçmiş (PAYMENT_HOLD_MINUTES) */
+function holds_slot(array $b): bool
+{
+    if (($b['status'] ?? '') === 'approved') return true;
+    if (($b['status'] ?? '') !== 'pending' || ($b['payment'] ?? '') !== 'awaiting') return false;
+    $created = strtotime((string)($b['created_at'] ?? '')) ?: 0;
+    return $created > time() - PAYMENT_HOLD_MINUTES * 60;
+}
+
+/** Həmin gün dolu saatlar — hər tutulmuş saatın başlanğıcı */
+function booked_times(array $bookings, string $date, ?string $exceptId = null): array
 {
     $times = [];
     foreach ($bookings as $b) {
-        if (($b['date'] ?? '') === $date && ($b['status'] ?? '') === 'approved') {
+        if (($b['date'] ?? '') === $date && ($b['id'] ?? '') !== $exceptId && holds_slot($b)) {
             $times = array_merge($times, range_hours((string)$b['time'], booking_end($b)));
         }
     }
@@ -178,81 +216,277 @@ function get_settings(): array
 {
     $settings = array_merge(DEFAULT_SETTINGS, read_json_file(SETTINGS_FILE));
     $settings['price_per_hour'] = max(0, (int)$settings['price_per_hour']);
-    $settings['payriff_secret'] = (string)$settings['payriff_secret'];
+    foreach (['chewick_username', 'chewick_password', 'chewick_api_key', 'chewick_callback_secret',
+              'wa_api_url', 'wa_instance_id', 'wa_token', 'wa_template'] as $k) {
+        $settings[$k] = (string)$settings[$k];
+    }
+    if (!isset(CHEWICK_HOSTS[$settings['chewick_env']])) $settings['chewick_env'] = 'prod';
+    $settings['wa_enabled'] = (bool)$settings['wa_enabled'];
+    if (trim($settings['wa_template']) === '') $settings['wa_template'] = DEFAULT_WHATSAPP_TEMPLATE;
     return $settings;
 }
 
-/** Admin paneldə göstərilən ayarlar — Payriff açarının özü heç vaxt qaytarılmır */
+function save_settings(array $settings): bool
+{
+    unset($settings['payriff_secret']);
+    return write_json_file(SETTINGS_FILE, $settings);
+}
+
+function chewick_configured(?array $s = null): bool
+{
+    $s = $s ?? get_settings();
+    return $s['chewick_username'] !== '' && $s['chewick_password'] !== '' && $s['chewick_api_key'] !== '';
+}
+
+function whatsapp_configured(?array $s = null): bool
+{
+    $s = $s ?? get_settings();
+    return $s['wa_instance_id'] !== '' && $s['wa_token'] !== '';
+}
+
+/** Chewick-in callback-i göndərəcəyi ünvan (gizli parametr ilə) — Chewick komandasına verilir */
+function chewick_callback_url(array $s): string
+{
+    return site_url() . '/api/chewick-callback.php?source=chewick&secret=' . $s['chewick_callback_secret'];
+}
+
+/** Ödənişdən sonra müştərinin qayıdacağı səhifə — Chewick komandasına verilir */
+function chewick_redirect_url(): string
+{
+    return site_url() . '/?payment=return#booking';
+}
+
+/** Admin paneldə göstərilən ayarlar — şifrələr, açarlar və tokenlər heç vaxt qaytarılmır */
 function admin_settings(): array
 {
     $s = get_settings();
-    return ['price_per_hour' => $s['price_per_hour'], 'payriff_configured' => $s['payriff_secret'] !== ''];
+    return [
+        'price_per_hour' => $s['price_per_hour'],
+        'chewick_configured' => chewick_configured($s),
+        'chewick_env' => $s['chewick_env'],
+        'chewick_username' => $s['chewick_username'],
+        'chewick_callback_url' => $s['chewick_callback_secret'] !== '' ? chewick_callback_url($s) : '',
+        'chewick_redirect_url' => chewick_redirect_url(),
+        'wa_configured' => whatsapp_configured($s),
+        'wa_enabled' => $s['wa_enabled'],
+        'wa_api_url' => $s['wa_api_url'],
+        'wa_instance_id' => $s['wa_instance_id'],
+        'wa_template' => $s['wa_template'],
+        'wa_default_template' => DEFAULT_WHATSAPP_TEMPLATE,
+    ];
 }
 
-/* ---------- Payriff ödənişi ----------
-   Kart, Apple Pay və Google Pay Payriff-in ödəniş səhifəsində seçilir.
-   Callback-lər imzalanmır — ödənişin statusu hər dəfə Payriff API-dən
-   yoxlanılır (payriff_order_status), callback-in məzmununa etibar edilmir. */
-function payriff_request(string $method, string $path, ?array $body = null): ?array
+/* ---------- HTTP sorğusu (Chewick və Green API üçün) ----------
+   ['status' => HTTP kodu, 'body' => JSON massiv və ya null]; şəbəkə xətasında status 0 */
+function http_json(string $method, string $url, array $headers, ?array $body = null, int $timeout = 20): array
 {
-    $secret = get_settings()['payriff_secret'];
-    if ($secret === '') return null;
-
-    $headers = ['Authorization: ' . $secret, 'Content-Type: application/json', 'Accept: application/json'];
-    $payload = $body === null ? null : json_encode($body, JSON_UNESCAPED_UNICODE);
-
+    $payload = $body === null ? null : json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($payload !== null) $headers[] = 'Content-Type: application/json';
+    $headers[] = 'Accept: application/json';
+    $status = 0;
+    $raw = '';
     if (function_exists('curl_init')) {
-        $ch = curl_init(PAYRIFF_API . $path);
+        $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 20,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_CONNECTTIMEOUT => 8,
         ]);
         if ($payload !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-        $raw = curl_exec($ch);
+        $raw = (string)curl_exec($ch);
+        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
     } else {
-        $raw = @file_get_contents(PAYRIFF_API . $path, false, stream_context_create(['http' => [
+        $raw = (string)@file_get_contents($url, false, stream_context_create(['http' => [
             'method' => $method,
             'header' => implode("\r\n", $headers),
             'content' => $payload ?? '',
-            'timeout' => 20,
+            'timeout' => $timeout,
             'ignore_errors' => true,
         ]]));
+        foreach ($http_response_header ?? [] as $h) {
+            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $h, $m)) $status = (int)$m[1];
+        }
     }
-    if (!is_string($raw) || $raw === '') return null;
     $data = json_decode($raw, true);
-    return is_array($data) ? $data : null;
+    return ['status' => $status, 'body' => is_array($data) ? $data : null];
 }
 
-/** Payriff-də sifariş yaradır; ['order_id' => ..., 'payment_url' => ...] və ya null */
-function payriff_create_order(float $amount, string $description, string $callbackUrl, string $language): ?array
+/* ---------- Chewick (linklə ödəniş) ----------
+   1) POST /v1/merchant/login → JWT (data/chewick-token.php-də saxlanılır, vaxtı bitəndə yenilənir)
+   2) POST /v1/payment/links → tək istifadəlik (DYNAMIC) link, məbləğ qəpiklə
+   3) Nəticə yalnız callback ilə gəlir (api/chewick-callback.php) */
+function chewick_base(array $s): string
 {
-    $res = payriff_request('POST', '/api/v3/orders', [
-        'amount' => round($amount, 2),
-        'language' => $language,
-        'currency' => 'AZN',
-        'description' => $description,
-        'callbackUrl' => $callbackUrl,
-        'cardSave' => false,
-        'operation' => 'PURCHASE',
+    return CHEWICK_HOSTS[$s['chewick_env']];
+}
+
+/** Yeni JWT alır; null — giriş alınmadı. $error-a səbəb yazılır */
+function chewick_login(array $s, ?string &$error = null): ?string
+{
+    $res = http_json('POST', chewick_base($s) . '/v1/merchant/login', ['X-Api-Key: ' . $s['chewick_api_key']], [
+        'username' => $s['chewick_username'],
+        'password' => $s['chewick_password'],
     ]);
-    $payload = is_array($res['payload'] ?? null) ? $res['payload'] : [];
-    if (empty($payload['orderId']) || empty($payload['paymentUrl'])) return null;
-    return ['order_id' => (string)$payload['orderId'], 'payment_url' => (string)$payload['paymentUrl']];
+    $token = $res['body']['data'] ?? null;
+    if ($res['status'] !== 200 || !is_string($token) || $token === '') {
+        $error = $res['status'] === 0 ? 'Chewick serverinə qoşulmaq olmadı.' : 'Chewick girişi alınmadı (HTTP ' . $res['status'] . '). İstifadəçi adı, şifrə və API açarını yoxlayın.';
+        return null;
+    }
+    /* Tokenin bitmə vaxtı JWT-nin içindədir (exp); yoxdursa 30 dəqiqə saxlayırıq */
+    $expires = time() + 1800;
+    $parts = explode('.', $token);
+    if (count($parts) === 3) {
+        $claims = json_decode((string)base64_decode(strtr($parts[1], '-_', '+/')), true);
+        if (is_array($claims) && !empty($claims['exp'])) $expires = (int)$claims['exp'] - 60;
+    }
+    write_json_file(CHEWICK_TOKEN_FILE, ['env' => $s['chewick_env'], 'user' => $s['chewick_username'], 'token' => $token, 'expires' => $expires]);
+    return $token;
 }
 
-/** Sifarişin Payriff-dəki statusu: "paid", "failed", "pending" və ya null (yoxlamaq olmadı) */
-function payriff_order_status(string $orderId): ?string
+function chewick_token(array $s, bool $fresh = false, ?string &$error = null): ?string
 {
-    $res = payriff_request('GET', '/api/v3/orders/' . rawurlencode($orderId));
-    $payload = $res['payload'] ?? null;
-    $status = is_array($payload) ? strtoupper((string)($payload['paymentStatus'] ?? '')) : strtoupper((string)$payload);
-    if ($status === '') return null;
-    if (in_array($status, ['APPROVED', 'PAID', 'COMPLETED'], true)) return 'paid';
-    if (in_array($status, ['DECLINED', 'CANCELED', 'EXPIRED', 'REVERSE', 'REFUNDED'], true)) return 'failed';
-    return 'pending';
+    if (!$fresh) {
+        $cached = read_json_file(CHEWICK_TOKEN_FILE);
+        if (($cached['env'] ?? '') === $s['chewick_env'] && ($cached['user'] ?? '') === $s['chewick_username']
+            && !empty($cached['token']) && (int)($cached['expires'] ?? 0) > time()) {
+            return (string)$cached['token'];
+        }
+    }
+    return chewick_login($s, $error);
+}
+
+/** Token ilə sorğu; 401/403 gəlsə bir dəfə yenidən giriş edib təkrarlayır */
+function chewick_request(array $s, string $method, string $path, ?array $body, ?string &$error = null): ?array
+{
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+        $token = chewick_token($s, $attempt > 0, $error);
+        if ($token === null) return null;
+        $res = http_json($method, chewick_base($s) . $path, [
+            'X-Api-Key: ' . $s['chewick_api_key'],
+            'X-Access-Token: Bearer ' . $token,
+        ], $body);
+        if (in_array($res['status'], [401, 403], true) && $attempt === 0) continue;
+        if ($res['status'] < 200 || $res['status'] >= 300 || $res['body'] === null) {
+            $error = $res['status'] === 0 ? 'Chewick serverinə qoşulmaq olmadı.' : 'Chewick sorğusu alınmadı (HTTP ' . $res['status'] . ').';
+            return null;
+        }
+        return $res['body'];
+    }
+    return null;
+}
+
+/**
+ * Rezervasiya üçün tək istifadəlik ödəniş linki.
+ * ['id' => linkId, 'payment_url' => ..., 'total' => qəpik] və ya null
+ */
+function chewick_create_link(array $s, array $booking, ?string &$error = null): ?array
+{
+    $hours = count(range_hours((string)$booking['time'], booking_end($booking)));
+    /* Link ən gec rezervasiya günü, ən çox sabahadək qüvvədədir */
+    $validTo = min((string)$booking['date'], date('Y-m-d', strtotime('+1 day')));
+    $body = chewick_request($s, 'POST', '/v1/payment/links', [
+        'name' => sprintf('Rezervasiya %s %s–%s', $booking['date'], $booking['time'], booking_end($booking)),
+        'linkType' => 'DYNAMIC',
+        'transactionCountLimit' => 1,
+        'validTo' => $validTo,
+        'items' => [[
+            'name' => sprintf('Seans %s, %s–%s (%d saat)', $booking['date'], $booking['time'], booking_end($booking), $hours),
+            'amount' => (int)$booking['price_per_hour'] * 100,
+            'quantity' => $hours,
+        ]],
+    ], $error);
+    if ($body === null) return null;
+    $data = is_array($body['data'] ?? null) ? $body['data'] : $body;
+    $url = (string)($data['paymentUrl'] ?? '');
+    if (empty($data['id']) || !preg_match('#^https://#i', $url)) {
+        $error = 'Chewick ödəniş linki qaytarmadı.';
+        return null;
+    }
+    return ['id' => (string)$data['id'], 'payment_url' => $url, 'total' => (int)($data['totalAmount'] ?? 0)];
+}
+
+/* ---------- WhatsApp (Green API) ----------
+   Kamalın WhatsApp nömrəsi Green API instansına QR ilə qoşulur; mesaj ondan gedir.
+   POST {apiUrl}/waInstance{id}/sendMessage/{token}  {"chatId": "994501234567@c.us", "message": "..."} */
+function whatsapp_send(array $s, string $phoneDigits, string $message, ?string &$error = null): bool
+{
+    if (!whatsapp_configured($s)) { $error = 'WhatsApp qoşulmayıb.'; return false; }
+    $base = rtrim($s['wa_api_url'] !== '' ? $s['wa_api_url'] : 'https://api.green-api.com', '/');
+    if (!preg_match('#^https://[a-z0-9.-]+$#i', $base)) { $error = 'Green API ünvanı düzgün deyil.'; return false; }
+    $url = $base . '/waInstance' . rawurlencode($s['wa_instance_id']) . '/sendMessage/' . rawurlencode($s['wa_token']);
+    $res = http_json('POST', $url, [], ['chatId' => $phoneDigits . '@c.us', 'message' => $message], 15);
+    if ($res['status'] === 200 && !empty($res['body']['idMessage'])) return true;
+    $error = $res['status'] === 0 ? 'Green API-yə qoşulmaq olmadı.'
+        : 'Green API mesajı qəbul etmədi (HTTP ' . $res['status'] . (isset($res['body']['message']) ? ': ' . $res['body']['message'] : '') . ').';
+    return false;
+}
+
+/** Şablondakı {ad}, {soyad}, {tarix}, {baslangic}, {bitme}, {saat}, {mebleg} yerinə rezervasiya məlumatı */
+function whatsapp_message(string $template, array $b): string
+{
+    $hours = count(range_hours((string)$b['time'], booking_end($b)));
+    $date = DateTime::createFromFormat('Y-m-d', (string)$b['date']);
+    return strtr($template, [
+        '{ad}' => (string)($b['first_name'] ?? $b['name'] ?? ''),
+        '{soyad}' => (string)($b['last_name'] ?? ''),
+        '{tarix}' => $date ? $date->format('d.m.Y') : (string)$b['date'],
+        '{baslangic}' => (string)$b['time'],
+        '{bitme}' => booking_end($b),
+        '{saat}' => (string)$hours,
+        '{mebleg}' => (string)($b['total'] ?? ''),
+    ]);
+}
+
+/**
+ * Ödənilmiş rezervasiyaya WhatsApp mesajı göndərir və nəticəni rezervasiyaya yazır.
+ * $force — əvvəl göndərilibsə də yenidən göndər (admin "Yenidən göndər").
+ */
+function whatsapp_notify_booking(array &$b, bool $force = false): void
+{
+    $s = get_settings();
+    if (!$force && (!$s['wa_enabled'] || !empty($b['whatsapp_sent_at']))) return;
+    $digits = (string)($b['phone_digits'] ?? preg_replace('/\D+/', '', (string)($b['phone'] ?? '')));
+    $error = null;
+    if (strlen($digits) < 7) {
+        $error = 'Telefon nömrəsi yoxdur.';
+    } elseif (whatsapp_send($s, $digits, whatsapp_message($s['wa_template'], $b), $error)) {
+        $b['whatsapp_sent_at'] = date('c');
+        unset($b['whatsapp_error']);
+        return;
+    }
+    $b['whatsapp_error'] = $error;
+}
+
+/**
+ * Ödəniş təsdiqləndi: payment=paid, saat boşdursa avtomatik təsdiqlənir, WhatsApp gedir.
+ * $bookings bütün siyahıdır (üst-üstə düşməni yoxlamaq üçün).
+ */
+function mark_booking_paid(array &$bookings, int $i, array $extra = []): void
+{
+    $b = &$bookings[$i];
+    $b = array_merge($b, $extra);
+    $b['payment'] = 'paid';
+    $b['paid_at'] = $b['paid_at'] ?? date('c');
+    if (($b['status'] ?? '') === 'pending') {
+        /* Yalnız başqa TƏSDİQLƏNMİŞ rezervasiya real toqquşmadır */
+        $approvedHours = [];
+        foreach ($bookings as $o) {
+            if (($o['id'] ?? '') !== $b['id'] && ($o['status'] ?? '') === 'approved' && ($o['date'] ?? '') === $b['date']) {
+                $approvedHours = array_merge($approvedHours, range_hours((string)$o['time'], booking_end($o)));
+            }
+        }
+        if (array_intersect(range_hours((string)$b['time'], booking_end($b)), $approvedHours)) {
+            $b['conflict'] = true;   /* ödənilib, amma saat artıq doludur — admin həll etməlidir */
+        } else {
+            $b['status'] = 'approved';
+            $b['updated_at'] = date('c');
+            unset($b['conflict']);
+        }
+    }
+    if (empty($b['conflict'])) whatsapp_notify_booking($b);
 }
 
 /** Saytın əsas ünvanı (callback və geri qayıtma linkləri üçün) */
