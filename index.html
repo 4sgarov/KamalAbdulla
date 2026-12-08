@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261205-5">
+<link rel="stylesheet" href="style.css?v=20261208-1">
 </head>
 <body>
 
@@ -92,10 +92,18 @@
 
       <section class="view" data-view="booking">
         <h1 class="view-title" data-i18n="nav.book">Book Now</h1>
-        <p data-i18n="booking.intro">Ad soyad və telefon nömrənizi yazın, kalendardan tarix, sonra saat seçin. Rezervasiya admin təsdiqlədikdən sonra qüvvəyə minir.</p>
+        <p data-i18n="booking.intro">Ad, soyad, email və telefon nömrənizi yazın, tarix və saat seçin, sonra ödəniş edin. Ödəniş təsdiqlənən kimi rezervasiyanız qüvvəyə minir və WhatsApp-a təsdiq mesajı gəlir.</p>
         <form class="booking-form" id="bookingForm" novalidate>
-          <input type="text" id="bookingName" data-i18n-ph="booking.name" placeholder="Ad Soyad" required>
-          <input type="tel" id="bookingPhone" data-i18n-ph="booking.phone" placeholder="Telefon nömrəsi" required>
+          <div class="form-row">
+            <input type="text" id="bookingFirstName" data-i18n-ph="booking.firstName" placeholder="Ad" autocomplete="given-name" maxlength="60" required>
+            <input type="text" id="bookingLastName" data-i18n-ph="booking.lastName" placeholder="Soyad" autocomplete="family-name" maxlength="60" required>
+          </div>
+          <input type="email" id="bookingEmail" data-i18n-ph="booking.email" placeholder="Email" autocomplete="email" inputmode="email" maxlength="120" required>
+          <!-- Telefon: ölkə kodu (standart +994) + yalnız rəqəmlər -->
+          <div class="phone-field">
+            <select id="bookingCountry" data-i18n-aria="booking.country" aria-label="Ölkə kodu" autocomplete="tel-country-code"></select>
+            <input type="tel" id="bookingPhone" data-i18n-ph="booking.phone" placeholder="50 123 45 67" inputmode="numeric" autocomplete="tel-national" required>
+          </div>
           <textarea rows="3" id="bookingMessage" data-i18n-ph="booking.message" placeholder="Qeyd"></textarea>
 
           <!-- Kalendar: seçilmiş tarix gizli input-da (YYYY-MM-DD) saxlanılır -->
@@ -227,8 +235,9 @@
   </div>
 </div>
 
-<script src="assets/data.js?v=20261205-5"></script>
-<script src="assets/i18n.js?v=20261205-5"></script>
-<script type="module" src="script.js?v=20261205-5"></script>
+<script src="assets/data.js?v=20261208-1"></script>
+<script src="assets/countries.js?v=20261208-1"></script>
+<script src="assets/i18n.js?v=20261208-1"></script>
+<script type="module" src="script.js?v=20261208-1"></script>
 </body>
 </html>

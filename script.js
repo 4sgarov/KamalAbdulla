@@ -662,6 +662,7 @@ const TIME_BOUNDS = ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:0
   "17:00", "18:00", "19:00", "20:00", "21:00"];
 const LAST_BOUND = TIME_BOUNDS[TIME_BOUNDS.length - 1];
 const BOOKINGS_API = "/api/bookings.php";
+const PENDING_PAYMENT_KEY = "kamal_pending_payment";
 
 /* Seçilmiş gün üçün serverdən gələn dolu (təsdiqlənmiş) saatlar —
    hər tutulmuş saatın başlanğıcı, məs. 12:00–14:00 → ["12:00", "13:00"] */
@@ -835,17 +836,80 @@ function hideBookingNote() {
   bookingNote.hidden = true;
 }
 
+/* ---------- TELEFON: ÖLKƏ KODU + YALNIZ RƏQƏM ----------
+   Bütün ölkələr (assets/countries.js), standart Azərbaycan (+994).
+   Ölkə adları seçilmiş dildə Intl.DisplayNames ilə göstərilir. Nömrə
+   sahəsinə yalnız rəqəm yazmaq olur, uzunluğu ölkəyə görə yoxlanılır. */
+const bookingCountry = document.getElementById("bookingCountry");
+const bookingPhone = document.getElementById("bookingPhone");
+const DEFAULT_COUNTRY = "AZ";
+
+function flagEmoji(iso) {
+  return String.fromCodePoint(...[...iso].map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
+}
+
+function renderCountryOptions() {
+  const selected = bookingCountry.value || DEFAULT_COUNTRY;
+  let names = null;
+  try { names = new Intl.DisplayNames([currentLang], { type: "region" }); } catch (e) {}
+  const rows = COUNTRIES.map(([iso, code]) => ({ iso, code, name: (names && names.of(iso)) || iso }));
+  rows.sort((a, b) => (a.iso === DEFAULT_COUNTRY ? -1 : b.iso === DEFAULT_COUNTRY ? 1 : a.name.localeCompare(b.name, currentLang)));
+  bookingCountry.innerHTML = rows.map(r =>
+    `<option value="${r.iso}">${flagEmoji(r.iso)} +${r.code} ${escapeHtml(r.name)}</option>`).join("");
+  bookingCountry.value = selected;
+}
+
+function selectedCountry() {
+  return COUNTRIES.find(c => c[0] === bookingCountry.value) || COUNTRIES.find(c => c[0] === DEFAULT_COUNTRY);
+}
+
+/* Yerli formatda yazılan başdakı 0-a (050...) bir rəqəm əlavə yer saxlanır */
+function updatePhoneLimit() {
+  const [, , , max] = selectedCountry();
+  bookingPhone.maxLength = max + 1;
+}
+
+/* Hərf, boşluq, + və s. dərhal silinir — yalnız rəqəm qalır */
+bookingPhone.addEventListener("input", () => {
+  const digits = bookingPhone.value.replace(/\D+/g, "");
+  if (digits !== bookingPhone.value) bookingPhone.value = digits;
+});
+bookingCountry.addEventListener("change", () => {
+  updatePhoneLimit();
+  bookingPhone.value = bookingPhone.value.slice(0, bookingPhone.maxLength);
+});
+
+/* Yoxlanmış yerli nömrə (başdakı 0 atılır) və ya null */
+function normalizedPhone() {
+  const [, , min, max, trunkZero] = selectedCountry();
+  let digits = bookingPhone.value.replace(/\D+/g, "");
+  if (trunkZero) digits = digits.replace(/^0+/, "");
+  return digits.length >= min && digits.length <= max ? digits : null;
+}
+
+renderCountryOptions();
+updatePhoneLimit();
+
 /* Formada novalidate var — yoxlamanı özümüz edirik ki, mesajlar
    brauzer dilində yox, Azərbaycan dilində görünsün */
 bookingForm.addEventListener("submit", async e => {
   e.preventDefault();
 
-  const name = document.getElementById("bookingName").value.trim();
-  const phone = document.getElementById("bookingPhone").value.trim();
+  const firstName = document.getElementById("bookingFirstName").value.trim();
+  const lastName = document.getElementById("bookingLastName").value.trim();
+  const email = document.getElementById("bookingEmail").value.trim();
   const message = document.getElementById("bookingMessage").value.trim();
+  const phone = normalizedPhone();
 
-  if (!name) { showBookingNote(t("note.name")); return; }
-  if (!phone) { showBookingNote(t("note.phone")); return; }
+  if (!firstName) { showBookingNote(t("note.firstName")); return; }
+  if (!lastName) { showBookingNote(t("note.lastName")); return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { showBookingNote(t("note.email")); return; }
+  if (!bookingPhone.value.trim()) { showBookingNote(t("note.phone")); return; }
+  if (!phone) {
+    const [, , min, max] = selectedCountry();
+    showBookingNote(t("note.phoneInvalid", { min, max }));
+    return;
+  }
   if (!bookingDate.value) {
     bookingCalendar.classList.add("error");
     showBookingNote(t("note.date"));
@@ -866,7 +930,12 @@ bookingForm.addEventListener("submit", async e => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        name, phone, message,
+        first_name: firstName,
+        last_name: lastName,
+        email,
+        country: bookingCountry.value,
+        phone,
+        message,
         date: bookingDate.value,
         time: bookingTime.value,
         end: bookingEnd.value,
@@ -895,9 +964,11 @@ bookingForm.addEventListener("submit", async e => {
     return;
   }
 
-  /* Payriff qoşulubsa — tam məbləği ödəmək üçün ödəniş səhifəsinə keçid */
+  /* Chewick qoşulubsa — ödəniş səhifəsinə keçid. Rezervasiya kodu yadda
+     saxlanılır ki, qayıdanda ödənişin nəticəsini yoxlayaq */
   if (data.payment_url) {
     submitBtn.disabled = true;
+    try { localStorage.setItem(PENDING_PAYMENT_KEY, JSON.stringify({ id: data.id, at: Date.now() })); } catch (e) {}
     showBookingNote(t("note.redirect", { total: data.total }), true);
     window.location.href = data.payment_url;
     return;
@@ -908,6 +979,8 @@ bookingForm.addEventListener("submit", async e => {
     time: timeRangeLabel(),
   }), true);
   bookingForm.reset();
+  bookingCountry.value = DEFAULT_COUNTRY;
+  updatePhoneLimit();
   clearSelectedDate();
   calendarCursor = new Date(today.getFullYear(), today.getMonth(), 1);
   renderCalendar();
@@ -935,6 +1008,7 @@ function rerenderForLang() {
   renderCalendar();
   renderCalendarSelected();
   renderTimeStepTitle();
+  renderCountryOptions();
   if (!bookingTimes.hidden) renderTimeSlots();
   if (!authPurchases.hidden) renderPurchasedList();
 }
@@ -944,10 +1018,43 @@ setLang(savedLang);
 loadPortfolio();
 loadContact();
 
-/* Payriff-dən qayıdanda (?payment=success|fail|pending) nəticəni göstəririk */
-const paymentResult = new URLSearchParams(location.search).get("payment");
-if (["success", "fail", "pending"].includes(paymentResult)) {
+/* ---------- ÖDƏNİŞDƏN QAYITMA ----------
+   Chewick ödənişdən sonra müştərini /?payment=return#booking-a qaytarır.
+   Ödəniş yalnız Chewick-in callback-i ilə təsdiqlənir, ona görə rezervasiyanın
+   statusunu bir müddət yoxlayırıq (api/bookings.php?status=ID). */
+async function checkReturnedPayment() {
+  let pending = null;
+  try { pending = JSON.parse(localStorage.getItem(PENDING_PAYMENT_KEY) || "null"); } catch (e) {}
+  history.replaceState(null, "", location.pathname + "#booking");
   showView("booking");
-  showBookingNote(t("payment." + paymentResult), paymentResult === "success");
-  history.replaceState(null, "", location.pathname);
+  if (!pending || !/^[a-f0-9]{16}$/.test(pending.id || "") || Date.now() - pending.at > 2 * 86400000) {
+    showBookingNote(t("payment.pending"));
+    return;
+  }
+  showBookingNote(t("payment.checking"));
+  const deadline = Date.now() + 90000;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${BOOKINGS_API}?status=${pending.id}`, { cache: "no-store" });
+      if (res.status === 404) break;
+      const data = await res.json();
+      if (data.payment === "paid") {
+        localStorage.removeItem(PENDING_PAYMENT_KEY);
+        const d = new Date(data.date + "T00:00:00");
+        showBookingNote(t("payment.success", { date: formatDate(d), time: `${data.time}–${data.end}` }), true);
+        return;
+      }
+      if (data.payment === "failed") {
+        localStorage.removeItem(PENDING_PAYMENT_KEY);
+        showBookingNote(t("payment.fail"));
+        return;
+      }
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  showBookingNote(t("payment.pending"));
+}
+
+if (new URLSearchParams(location.search).get("payment") === "return") {
+  checkReturnedPayment();
 }

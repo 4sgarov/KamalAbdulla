@@ -1041,9 +1041,51 @@ html, body {
 }
 
 .booking-form input:focus,
-.booking-form textarea:focus {
+.booking-form textarea:focus,
+.booking-form select:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+/* Ad + Soyad yan-yana */
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.form-row input {
+  min-width: 0;
+}
+
+/* Telefon: ölkə kodu seçimi + nömrə */
+.phone-field {
+  display: grid;
+  grid-template-columns: 128px 1fr;
+  gap: 10px;
+}
+
+.phone-field select {
+  min-width: 0;
+  background: var(--panel-2);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  padding: 14px 10px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.phone-field select option {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.phone-field input {
+  min-width: 0;
+  letter-spacing: .5px;
 }
 
 .submit-btn {
