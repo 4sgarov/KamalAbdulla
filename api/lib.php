@@ -323,6 +323,19 @@ function chewick_base(array $s): string
     return CHEWICK_HOSTS[$s['chewick_env']];
 }
 
+/** Chewick xəta cavabındakı izahat (message / error / description / detail) — admin üçün */
+function chewick_error_text(?array $body): string
+{
+    if ($body === null) return '';
+    foreach (['message', 'error', 'description', 'detail', 'errorMessage', 'status'] as $k) {
+        $v = $body[$k] ?? ($body['data'][$k] ?? null);
+        if (is_string($v) && trim($v) !== '' && strtoupper(trim($v)) !== 'ERROR') {
+            return mb_substr(trim(strip_tags($v)), 0, 200);
+        }
+    }
+    return '';
+}
+
 /** Yeni JWT alır; null — giriş alınmadı. $error-a səbəb yazılır */
 function chewick_login(array $s, ?string &$error = null): ?string
 {
@@ -333,6 +346,8 @@ function chewick_login(array $s, ?string &$error = null): ?string
     $token = $res['body']['data'] ?? null;
     if ($res['status'] !== 200 || !is_string($token) || $token === '') {
         $error = $res['status'] === 0 ? 'Chewick serverinə qoşulmaq olmadı.' : 'Chewick girişi alınmadı (HTTP ' . $res['status'] . '). İstifadəçi adı, şifrə və API açarını yoxlayın.';
+        $reason = chewick_error_text($res['body']);
+        if ($reason !== '') $error .= ' Chewick cavabı: "' . $reason . '"';
         return null;
     }
     /* Tokenin bitmə vaxtı JWT-nin içindədir (exp); yoxdursa 30 dəqiqə saxlayırıq */
